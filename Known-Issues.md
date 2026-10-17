@@ -10,10 +10,9 @@ Open bugs and gaps, from the [October 2026 code review](Code-Review-2026-10) and
 | High | `Renderer3D` | The pipeline layout (stride 40) doesn't match `Vertex` (36 bytes). Missing texcoords are read out of bounds. `viking.obj` is loaded at startup but never drawn. | Match the layout to `Vertex`; guard `texcoord_index == -1`; don't load a mesh in `Renderer::Init`. |
 | Medium | `VullkanTexture` | Each upload does 3 submits, each followed by `vkQueueWaitIdle`. Memory comes from raw `vkAllocateMemory` instead of VMA. It ignores `TextureProperties`. | One upload command buffer; VMA; take `ImageSpecification` + `TextureProperties`. |
 | Medium | `VulkanCheckResult` | Logs failures but never asserts, so execution continues after a failed call. | Add `HY_CORE_ASSERT` and assert in Debug. |
-| Medium | `Camera` | `SetPosition`/`SetRotation` have no effect; members are uninitialised. No `GLM_FORCE_DEPTH_ZERO_TO_ONE`. | View = inverse(transform), recalculated in the setters; define the GLM flags in premake. |
 | Medium | Events | `Event::Handled` is never checked. `MouseButtonEvent` stores an `int`, and `KeyTypedEvent` stores a codepoint as a `KeyCode`. | Stop propagation on `Handled`; use proper types. |
 | Medium | Scene scripts | Adding a `NativeScriptComponent` from inside a script's `OnCreate`/`OnUpdate` invalidates the reference being iterated. | Defer structural changes until after the script system. |
-| Medium | Scene | `SceneRenderer::RenderScene` uses an owning group, not a view. `Scene::m_Registry` is public. There's no `DestroyEntity`. | See the [Roadmap](Roadmap) (S1, E3). |
+| Medium | Scene | `Scene::m_Registry` is public; the editor reads it directly. | See the [Roadmap](Roadmap) (S1). |
 | Low | `VulkanDescriptorBuilder` | Pool sizes are appended per binding instead of summed. `Begin()` hard-codes 2 frames. | Sum per type; use `MAX_FRAMES_IN_FLIGHT`. |
 | Low | `UUID` | `UUID(long)` is declared but never defined, and `long` is 32-bit on Windows. | `UUID(uint64_t)`, defined. |
 | Low | `Base.h` | `BIT(x)` has no parentheses around `x`. | `(1u << (x))`. |
@@ -31,6 +30,8 @@ Open bugs and gaps, from the [October 2026 code review](Code-Review-2026-10) and
 
 | Fixed in | Issue |
 | --- | --- |
+| Oct 18, 2026 | `Camera` setters did nothing and the depth range was OpenGL's: replaced by `Camera` projections (`*_ZO`, Y flip), `SceneCamera`/`CameraComponent` and `EditorCamera` |
+| Oct 18, 2026 | `SceneRenderer` used an owning group; it now uses a view |
 | Oct 18, 2026 | `Window::SetVSync` did nothing: vsync is now `RendererSettings::VSync` and recreates the swapchain |
 | Oct 18, 2026 | Shutdown leaks: `EventDispatcher`, `Log`, the editor's `SceneRenderer`, and the active project are now released explicitly |
 | Oct 18, 2026 | Scripts got a delta time of 0: `Time::GetDeltaTime()` is passed through `Layer::OnUpdate` |
