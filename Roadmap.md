@@ -1,10 +1,10 @@
 # Roadmap
 
-Next steps for the scene, ECS and rendering, with status after [PR #27](https://github.com/joelnl74/Hydro/pull/27). New work follows the [Coding conventions](Coding-Conventions).
+Next steps for the scene, ECS and rendering, with status as of October 18, 2026. New work follows the [Coding conventions](Coding-Conventions).
 
 ## Suggested order
 
-1. Remaining rendering foundation: dynamic rendering and depth (R3), pipeline fields (R6), and the high-priority [known issues](Known-Issues).
+1. Remaining rendering foundation: dynamic rendering and depth (R3), and the high-priority [known issues](Known-Issues).
 2. Entity lifecycle and safer ECS (S1, E3, E6), then an EnTT upgrade (E2).
 3. Cameras and a scene-driven render camera (R8, S2).
 4. Textures, blending and more 2D primitives (R5).
@@ -18,7 +18,7 @@ Next steps for the scene, ECS and rendering, with status after [PR #27](https://
 | S1 | `DestroyEntity`, `DuplicateEntity`, `GetEntityByUUID`; make the registry private and expose `View<Ts...>()` | Open |
 | S2 | `OnUpdateRuntime(dt)` / `OnUpdateEditor(dt, camera)` / `OnViewportResize`; render camera from a primary `CameraComponent` | Partly: the viewport size flows to the target (PR #26) |
 | S3 | Hierarchy: `RelationshipComponent` + world-transform propagation with a dirty flag; real tree and properties panel in the editor | Open |
-| S4 | Serialization of Tag, ID, Transform, Sprite, Camera (the File menu items exist but do nothing) | Open |
+| S4 | Serialization of Tag, ID, Transform, Sprite, Camera | Done for the existing components: scenes (`.hyscene`) and prefabs (`.hyprefab`) as YAML. Camera follows when `CameraComponent` exists (E4) |
 | S5 | Play mode: copy the editor scene into a runtime scene on Play and discard it on Stop | Open |
 
 ## ECS
@@ -40,8 +40,8 @@ Next steps for the scene, ECS and rendering, with status after [PR #27](https://
 | R2 | One command buffer per frame: offscreen pass → swapchain pass with ImGui → present | Done (PR #27) |
 | R3 | Dynamic rendering and synchronization2 (Vulkan 1.3); depth attachment | Open (needs a decision on requiring Vulkan 1.3) |
 | R4 | Framebuffer abstraction with a spec and `Resize()`; entity-ID attachment for click-to-select | Partly: the offscreen target resizes with the viewport (PR #26) |
-| R5 | Renderer2D: `BeginScene(camera)`, sprites, lines, circles, texture slots, alpha blending, stats | Partly: unlimited batching and stats (PR #26) |
-| R6 | Honour every `PipelineSpecification` field; pipeline cache; layouts from SPIR-V reflection; runtime shader compilation with shaderc | Open |
+| R5 | Renderer2D: `BeginScene(camera)`, sprites, lines, circles, texture slots, alpha blending, stats | Partly: unlimited batching and stats (PR #26), alpha blending, clear colour and wireframe from `RendererSettings` |
+| R6 | Honour every `PipelineSpecification` field; pipeline cache; layouts from SPIR-V reflection; runtime shader compilation with shaderc | Partly: every field is applied, shaders compile at runtime with shaderc and hot reload. No pipeline cache or reflection yet |
 | R7 | Growing per-frame descriptor allocator; set 0 = per-frame data, set 1 = material | Open |
 | R8 | `SceneCamera` and `EditorCamera`; depth range and Y flip handled once, in the camera | Open |
 | R9 | 3D path: mesh asset, `MeshComponent`, depth testing, basic lit shader | Open |
@@ -56,11 +56,13 @@ Next steps for the scene, ECS and rendering, with status after [PR #27](https://
 | Remove global and static handles | Open |
 | One memory path through VMA, with persistently mapped dynamic buffers | Open |
 | Keep Vulkan behind the platform layer (Renderer2D still includes the ImGui Vulkan backend) | Open |
-| One error strategy: `HY_CORE_ASSERT` / `HY_CORE_VERIFY` | Open |
+| One error strategy: `HY_CORE_ASSERT` / `HY_CORE_VERIFY` | Partly: `HY_CORE_ASSERT` exists (`Core/Assert.h`); no `VERIFY`, and `VK_CHECK_RESULT` doesn't assert yet |
 | One event path, with `Handled` stopping propagation | Open |
-| Explicit frame loop with real delta time | Partly: frame timings (PR #26); delta time not passed to the scene |
+| Explicit frame loop with real delta time | Done: the `Time` subsystem; `Layer::OnUpdate` and scripts get `Time::GetDeltaTime()` |
+| Explicit startup and shutdown: every subsystem has `Init` / `Shutdown`, called by `Application` in a fixed order and reversed on exit | Done (see [Subsystems](Subsystems)) |
+| Project file with settings: `.hyproj` (YAML) holds the name, asset folder, start scene and render settings; Render Settings and Project Settings windows in Oxygen | Done |
 | Layers owned by the stack (`Scope<Layer>`) | Open |
 | No asset paths inside the engine; shader library | Open |
-| Naming fixes (`VullkanTexture`, `HierachyWindow`, `heigth`) | Open |
+| Naming fixes (`VullkanTexture`, `HierachyWindow`, `heigth`) | Open. `LayerController` → `LayerStack` done; naming rules in [Subsystems](Subsystems#naming-subsystems) |
 | Self-contained headers; EnTT on the include path | Partly |
 | Stricter compiler settings (`/W4 /permissive-`) | Open |

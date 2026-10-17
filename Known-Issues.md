@@ -1,6 +1,6 @@
 # Known issues
 
-Open bugs and gaps on `main` once [PR #27](https://github.com/joelnl74/Hydro/pull/27) is merged, from the [October 2026 code review](Code-Review-2026-10). When you fix one, remove its row in the same pull request.
+Open bugs and gaps, from the [October 2026 code review](Code-Review-2026-10) and later work. When you fix one, remove its row in the same pull request.
 
 ## Open
 
@@ -8,13 +8,10 @@ Open bugs and gaps on `main` once [PR #27](https://github.com/joelnl74/Hydro/pul
 | --- | --- | --- | --- |
 | High | `VulkanDescriptorBuilder::BindImage` | The texture binding is a 32-element array, but the pool reserves only 2 descriptors and only element 0 is written. 32 heap-allocated image infos leak per call. | Size the pool for 32 × frames in flight; write all 32 slots (white texture as filler) or use partially-bound descriptors; keep the infos in a member vector. |
 | High | `Renderer3D` | The pipeline layout (stride 40) doesn't match `Vertex` (36 bytes). Missing texcoords are read out of bounds. `viking.obj` is loaded at startup but never drawn. | Match the layout to `Vertex`; guard `texcoord_index == -1`; don't load a mesh in `Renderer::Init`. |
-| High | `VulkanPipeline` | `Topology`, culling, depth, wireframe and line width in `PipelineSpecification` are ignored. No alpha blending. A null `descriptorSet` is dereferenced. | Map every spec field into the create info; enable blending for 2D; build the layout from an optional list of set layouts. |
-| High | `Hydro/premake5.lua` | The `configurations:Distribution` filter never matches the `Dist` configuration, so Dist builds get no `HY_DIST`, no optimisation and no shaderc/SPIRV-Cross links. | Rename the filter to `Dist`. |
 | Medium | `VullkanTexture` | Each upload does 3 submits, each followed by `vkQueueWaitIdle`. Memory comes from raw `vkAllocateMemory` instead of VMA. It ignores `TextureProperties`. | One upload command buffer; VMA; take `ImageSpecification` + `TextureProperties`. |
 | Medium | `VulkanCheckResult` | Logs failures but never asserts, so execution continues after a failed call. | Add `HY_CORE_ASSERT` and assert in Debug. |
 | Medium | `Camera` | `SetPosition`/`SetRotation` have no effect; members are uninitialised. No `GLM_FORCE_DEPTH_ZERO_TO_ONE`. | View = inverse(transform), recalculated in the setters; define the GLM flags in premake. |
 | Medium | Events | `Event::Handled` is never checked. `MouseButtonEvent` stores an `int`, and `KeyTypedEvent` stores a codepoint as a `KeyCode`. | Stop propagation on `Handled`; use proper types. |
-| Medium | `Window::SetVSync` | Calls `glfwSwapInterval`, which does nothing without a GL context. | Forward to `VulkanSwapChain::SetVSync` and recreate. |
 | Medium | Scene scripts | Adding a `NativeScriptComponent` from inside a script's `OnCreate`/`OnUpdate` invalidates the reference being iterated. | Defer structural changes until after the script system. |
 | Medium | Scene | `SceneRenderer::RenderScene` uses an owning group, not a view. `Scene::m_Registry` is public. There's no `DestroyEntity`. | See the [Roadmap](Roadmap) (S1, E3). |
 | Low | `VulkanDescriptorBuilder` | Pool sizes are appended per binding instead of summed. `Begin()` hard-codes 2 frames. | Sum per type; use `MAX_FRAMES_IN_FLIGHT`. |
@@ -26,14 +23,19 @@ Open bugs and gaps on `main` once [PR #27](https://github.com/joelnl74/Hydro/pul
 | Low | `VulkanSwapChain` | The present render pass isn't rebuilt if the surface format changes on recreate (rare, e.g. toggling HDR). | Compare formats in `Recreate`. |
 | Low | `HierachyWindow.cpp` | The entity name is passed to `TreeNodeEx` as a format string, so a `%` in a name breaks it. | Pass `"%s", name`. |
 | Low | `VulkanRendererContext` | `VkInstance` and the device are `static` members. | Pass the context explicitly. |
+| Low | `Core/DeltaTime.h`, `Core/LayerController.h/.cpp` | `DeltaTime.h` is unused since the `Time` subsystem; `LayerController` files are forwarding stubs left by the rename to `LayerStack`. | Delete them. |
 | Low | `VulkanDevice`, `VulkanSwapChain` | Set up in the constructor (+ `Create`) instead of `Init`, unlike the other renderer parts. | Move to `Init` / `Shutdown` (see [Subsystems](Subsystems#known-gaps)). |
-| Low | `Core/DeltaTime.h` | Unused since the `Time` subsystem. | Delete it. |
 | Low | Warnings | Unused locals in `WindowsWindow.cpp` / `VulkanPipeline.cpp`; `-Wreorder` in `VertexBufferElement` and `TransformComponent`. | Clean up. |
 
 ## Recently fixed
 
 | Fixed in | Issue |
 | --- | --- |
+| Oct 18, 2026 | `Window::SetVSync` did nothing: vsync is now `RendererSettings::VSync` and recreates the swapchain |
+| Oct 18, 2026 | Shutdown leaks: `EventDispatcher`, `Log`, the editor's `SceneRenderer`, and the active project are now released explicitly |
+| Oct 18, 2026 | Scripts got a delta time of 0: `Time::GetDeltaTime()` is passed through `Layer::OnUpdate` |
+| Oct 2026 | `VulkanPipeline` ignored topology, culling, depth, wireframe, line width and blending |
+| Oct 2026 | Dist builds didn't match the `configurations:Dist` premake filter |
 | PR #26 | Index buffer uploaded at half size |
 | PR #26 | Renderer2D quad limit and flushing mid-frame (batches are allocated on demand) |
 | PR #26 | Editor viewport target stretched (target now follows the panel size) |

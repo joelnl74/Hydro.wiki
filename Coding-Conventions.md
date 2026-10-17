@@ -29,8 +29,9 @@ These rules keep the engine consistent. The reasons behind them are on [Architec
 | Components | Plain data with defaults. No virtual functions, no update logic, no pointers to other components or entities. |
 | Behaviour | Systems: functions over `registry.view<...>()`, run in a fixed order. Use scripts (`ScriptableEntity`) only for one-off, per-entity behaviour. |
 | Rendering | Record into the frame's command buffer. Anything the CPU writes each frame exists once per frame in flight. Systems submit to the renderer and never call Vulkan. |
-| Subsystems | Engine services (`Log`, `Time`, `EventDispatcher`, `Window`, `Renderer`, later `AssetManager`, `AudioEngine`, `ScriptEngine`) have explicit `Init` / `Shutdown`, called only by `Application`, shut down in exactly the reverse order. Constructors and destructors do no work. Never name one `...System`. See [Subsystems](Subsystems). |
+| Subsystems | Engine services (`Log`, `Time`, `EventDispatcher`, `Window`, `Renderer`, later `AssetManager`, `AudioEngine`, `ScriptEngine`; `Renderer` stays `Renderer`, see [names we checked](Subsystems#names-we-checked)) have explicit `Init` / `Shutdown`, called only by `Application`, shut down in exactly the reverse order. Constructors and destructors do no work. Never name one `...System`. See [Subsystems](Subsystems). |
 | Time | Ask `Time` for delta time, frame count, uptime and frame timings. Don't keep your own clock. |
+| Settings | Live options of a subsystem are a `<Name>Settings` struct with `Get`/`Set<...>Settings` (applied from the next frame). Anything a user should keep goes in the project file (`ProjectConfig`, `.hyproj`). |
 | Layering | Applications include `Hydro.h`, not `Platform/Vulkan` headers. |
 
 ## Checklist for every change
