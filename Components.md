@@ -13,7 +13,7 @@ Engine components live in `Hydro/src/Hydro/Scene/Components/Components.h`, excep
 | `TransformComponent` | Position, rotation, scale | Yes | Yes | Yes |
 | `SpriteRendererComponent` | A coloured quad | Yes | Yes | Yes |
 | `CameraComponent` | A camera the game can look through | Yes | Yes | Yes |
-| `NativeScriptComponent` | C++ scripts attached to the entity | No | Bindings only (new instances) | No |
+| `NativeScriptComponent` | C++ scripts attached to the entity | Yes, by registered name | Bindings only (new instances) | Yes: list, remove, **Add Script** |
 
 "Copied on Play" means `Scene::Copy` takes it into the runtime scene (the `CopyableComponents` list, plus Tag, ID and script bindings).
 
@@ -86,7 +86,7 @@ Engine components live in `Hydro/src/Hydro/Scene/Components/Components.h`, excep
 
 ### NativeScriptComponent
 
-A list of C++ scripts for one entity. Each entry holds a factory function and, once the game runs, the script instance (on the heap). See [Native scripts](#native-scripts) below.
+A list of C++ scripts for one entity. Each entry holds its registered name, a factory function and, once the game runs, the script instance (on the heap). Saved as `NativeScriptComponent: { Scripts: [Spin, Bob] }`. See [Native scripts](#native-scripts) below.
 
 ## Native scripts
 
@@ -144,16 +144,45 @@ private:
 - `deltaTime` is in seconds (from `Time::GetDeltaTime()`).
 - Don't keep the `T&` from `GetComponent` between frames, or across code that adds or removes components: EnTT moves its storage. Get it again each `OnUpdate`.
 
+### Registering a script
+
+Give every script a name in `ScriptRegistry`, once, before any scene that uses it is loaded. The application's `OnInit` (before pushing layers) is the place:
+
+```cpp
+virtual void OnInit() override
+{
+    Hydro::ScriptRegistry::Register<Spin>("Spin");
+    Hydro::ScriptRegistry::Register<PlayerController>("PlayerController");
+
+    PushLayer(new Hydro::EditorLayer());
+}
+```
+
+A registered script:
+
+- is **saved** with the scene or prefab (by name), and bound again when it's loaded;
+- shows up in Oxygen's inspector under **Add Component > Script** and in the Scripts section's **Add Script** button.
+
+Keep names stable: a scene stores the name, so renaming a registration breaks the scenes that use it. A name in a file that isn't registered (say, the script was deleted) is kept, so saving doesn't lose it, but it doesn't run; the inspector shows it in red as "not registered".
+
+Oxygen registers two examples (`Oxygen/src/Scripts/ExampleScripts.h`): **Spin** turns an entity around Z, **Bob** moves it up and down. Add them to a sprite and press Play.
+
 ### Binding a script
 
-Scripts are bound in C++, in your application (for example in a layer's `OnAttach`, or right after loading a scene):
+From the editor: select the entity, **Add Component > Script > Spin**. From code, by type or by name:
 
 ```cpp
 Hydro::Entity cube = scene->CreateEntity("Cube");
 cube.AddComponent<Hydro::TransformComponent>();
 cube.AddComponent<Hydro::SpriteRendererComponent>(glm::vec4(0.9f, 0.4f, 0.2f, 1.0f));
-cube.AddComponent<Hydro::NativeScriptComponent>().Bind<Spin>();
+cube.AddComponent<Hydro::NativeScriptComponent>()
+    .Bind<Spin>()   // by type: saved if Spin is registered
+    .Bind("Bob");   // by registered name
 ```
+
+A script bound by type but never registered still runs; it just isn't saved (a warning is logged on save, and the inspector shows it as "bound in code").
+
+To remove scripts in code use `Scene::RemoveScript(entity, index)` or `Scene::RemoveScripts(entity)`: they call `OnDestroy` on scripts that are running. The inspector's **X** button and **Remove Component** do the same.
 
 ### When scripts run
 
@@ -177,8 +206,9 @@ A script bound to the editor scene is created and run only in play copies. The b
 
 **Scripts**
 
-- **Not saved.** Scripts are bound with a function pointer, and there's no name → script registry yet, so `NativeScriptComponent` isn't written to `.hyscene` / `.hyprefab`. A saved and reloaded scene loses its scripts; re-bind them in code ([#43](https://github.com/joelnl74/Hydro/issues/43)).
-- **No editor UI.** The inspector doesn't show scripts, and you can't add one from the editor.
+- **Compiled in.** Scripts are C++ built into the application and registered in code. There's no separate game module, so changing a script means rebuilding and restarting the editor (see [Where scripts go next](#where-scripts-go-next)).
+- **No script fields.** A script's own variables (like `m_Speed`) aren't shown in the inspector or saved; each instance starts with its defaults.
+- **Once per entity in the editor.** The inspector won't add the same script twice to one entity (code can).
 - **No structural changes in callbacks.** Don't add or remove `NativeScriptComponent`s (and avoid destroying entities) from inside `OnCreate`/`OnUpdate`: the script system is iterating over them ([#40](https://github.com/joelnl74/Hydro/issues/40)). Collect what to change and do it after the scene update.
 - **Few helpers.** `ScriptableEntity` has `GetComponent` and `GetEntity` only; there's no input, `FindEntity` or `Destroy` helper yet.
 
@@ -202,3 +232,12 @@ A script bound to the editor scene is created and run only in play copies. The b
 4. If it should survive into play mode: add it to `CopyableComponents` in `Components.h`.
 5. Show it in Oxygen's inspector (`InspectorWindow::DrawComponents` and the **Add Component** menu).
 6. Add it to this page and to `docs/SceneAndECS.md`.
+
+## Where scripts go next
+
+Recommended next steps for user scripts, in order:
+
+1. **Script registry** — done: scripts have names, are saved with scenes, and can be added in the editor.
+2. **Game module.** Move game scripts out of the editor into their own project, built as a DLL the editor loads (and the game runtime links). The module exports one function that registers its scripts with `ScriptRegistry`. This separates game code from editor code, and lets the editor unload, rebuild and reload scripts without restarting: on reload, stop play mode, unload the DLL, load the new one, and re-bind every `NativeScriptComponent` entry by name (the factories change, the names don't).
+3. **Script fields.** Let a script describe its editable variables (name, type, pointer offset, e.g. with a small `HY_SCRIPT_FIELD(m_Speed)` macro). Store their values per entity in the `NativeScriptComponent` entry, show them in the inspector, save them with the scene, and copy them into the instance before `OnCreate`.
+4. **Later, a managed or embedded language** (C# with Mono/.NET hosting, or Lua) behind a `ScriptEngine` subsystem, if C++ scripts become too slow to iterate on. Steps 1–3 carry over: names, per-entity fields and the same component.
