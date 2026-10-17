@@ -1,0 +1,66 @@
+# Roadmap
+
+Next steps for the scene, ECS and rendering, with status after [PR #27](https://github.com/joelnl74/Hydro/pull/27). New work follows the [Coding conventions](Coding-Conventions).
+
+## Suggested order
+
+1. Remaining rendering foundation: dynamic rendering and depth (R3), pipeline fields (R6), and the high-priority [known issues](Known-Issues).
+2. Entity lifecycle and safer ECS (S1, E3, E6), then an EnTT upgrade (E2).
+3. Cameras and a scene-driven render camera (R8, S2).
+4. Textures, blending and more 2D primitives (R5).
+5. Hierarchy, serialization and play mode (S3–S5).
+6. 3D meshes (R9), once the 2D path is solid.
+
+## Scene
+
+| ID | Item | Status |
+| --- | --- | --- |
+| S1 | `DestroyEntity`, `DuplicateEntity`, `GetEntityByUUID`; make the registry private and expose `View<Ts...>()` | Open |
+| S2 | `OnUpdateRuntime(dt)` / `OnUpdateEditor(dt, camera)` / `OnViewportResize`; render camera from a primary `CameraComponent` | Partly: the viewport size flows to the target (PR #26) |
+| S3 | Hierarchy: `RelationshipComponent` + world-transform propagation with a dirty flag; real tree and properties panel in the editor | Open |
+| S4 | Serialization of Tag, ID, Transform, Sprite, Camera (the File menu items exist but do nothing) | Open |
+| S5 | Play mode: copy the editor scene into a runtime scene on Play and discard it on Stop | Open |
+
+## ECS
+
+| ID | Item | Status |
+| --- | --- | --- |
+| E1 | Scripts as data: `ScriptableEntity` + `NativeScriptComponent` holding factories and heap instances | Done (PR #27) |
+| E2 | Upgrade EnTT (`all_of`/`any_of`, `view`, construction/destruction signals) | Open |
+| E3 | Views instead of owning groups (`SceneRenderer::RenderScene`) | Open |
+| E4 | Components: `CameraComponent`, textured sprites, `MeshComponent`, cached world matrix; one component type list for serialization, editor and scene copy | Open |
+| E5 | Ordered systems: scripts → physics → transform propagation → render submission | Partly: the order is documented in [Scene, ECS and systems](Scene-and-ECS); there's no scheduler yet |
+| E6 | Safe handles: `Entity` asserts the handle is valid and the component exists | Open |
+
+## Rendering
+
+| ID | Item | Status |
+| --- | --- | --- |
+| R1 | Per-frame resources (command buffer, fence, semaphores, vertex buffers, UBO, colour target) | Done (PR #26, PR #27) |
+| R2 | One command buffer per frame: offscreen pass → swapchain pass with ImGui → present | Done (PR #27) |
+| R3 | Dynamic rendering and synchronization2 (Vulkan 1.3); depth attachment | Open (needs a decision on requiring Vulkan 1.3) |
+| R4 | Framebuffer abstraction with a spec and `Resize()`; entity-ID attachment for click-to-select | Partly: the offscreen target resizes with the viewport (PR #26) |
+| R5 | Renderer2D: `BeginScene(camera)`, sprites, lines, circles, texture slots, alpha blending, stats | Partly: unlimited batching and stats (PR #26) |
+| R6 | Honour every `PipelineSpecification` field; pipeline cache; layouts from SPIR-V reflection; runtime shader compilation with shaderc | Open |
+| R7 | Growing per-frame descriptor allocator; set 0 = per-frame data, set 1 = material | Open |
+| R8 | `SceneCamera` and `EditorCamera`; depth range and Y flip handled once, in the camera | Open |
+| R9 | 3D path: mesh asset, `MeshComponent`, depth testing, basic lit shader | Open |
+| R10 | GPU debugging: debug messenger, object names, pass labels, timestamps | Partly: messenger (PR #27) and 2D-pass timestamps (PR #26) |
+
+## Design improvements
+
+| Item | Status |
+| --- | --- |
+| RAII for every GPU object, plus a per-frame deletion queue | Partly: `VulkanImage`, `VulkanRenderPass`, uniform buffers |
+| Split `VulkanSwapChain` | Done (PR #27) |
+| Remove global and static handles | Open |
+| One memory path through VMA, with persistently mapped dynamic buffers | Open |
+| Keep Vulkan behind the platform layer (Renderer2D still includes the ImGui Vulkan backend) | Open |
+| One error strategy: `HY_CORE_ASSERT` / `HY_CORE_VERIFY` | Open |
+| One event path, with `Handled` stopping propagation | Open |
+| Explicit frame loop with real delta time | Partly: frame timings (PR #26); delta time not passed to the scene |
+| Layers owned by the stack (`Scope<Layer>`) | Open |
+| No asset paths inside the engine; shader library | Open |
+| Naming fixes (`VullkanTexture`, `HierachyWindow`, `heigth`) | Open |
+| Self-contained headers; EnTT on the include path | Partly |
+| Stricter compiler settings (`/W4 /permissive-`) | Open |
