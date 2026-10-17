@@ -7,6 +7,7 @@
 - [Architecture](Architecture)
 - [Resource creation](Resource-Creation)
 - [Scene, ECS and systems](Scene-and-ECS)
+- [Subsystems: startup, shutdown, naming](Subsystems)
 - [Coding conventions](Coding-Conventions)
 
 **Project status**

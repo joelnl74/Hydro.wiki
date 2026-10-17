@@ -13,11 +13,9 @@ Open bugs and gaps on `main` once [PR #27](https://github.com/joelnl74/Hydro/pul
 | Medium | `VullkanTexture` | Each upload does 3 submits, each followed by `vkQueueWaitIdle`. Memory comes from raw `vkAllocateMemory` instead of VMA. It ignores `TextureProperties`. | One upload command buffer; VMA; take `ImageSpecification` + `TextureProperties`. |
 | Medium | `VulkanCheckResult` | Logs failures but never asserts, so execution continues after a failed call. | Add `HY_CORE_ASSERT` and assert in Debug. |
 | Medium | `Camera` | `SetPosition`/`SetRotation` have no effect; members are uninitialised. No `GLM_FORCE_DEPTH_ZERO_TO_ONE`. | View = inverse(transform), recalculated in the setters; define the GLM flags in premake. |
-| Medium | Delta time | Scripts get `0.0f`. The application loop doesn't pass frame time to `Scene::OnUpdate`. | Time the frame in `Application::Run` and pass it through `Layer::OnUpdate`. |
 | Medium | Events | `Event::Handled` is never checked. `MouseButtonEvent` stores an `int`, and `KeyTypedEvent` stores a codepoint as a `KeyCode`. | Stop propagation on `Handled`; use proper types. |
 | Medium | `Window::SetVSync` | Calls `glfwSwapInterval`, which does nothing without a GL context. | Forward to `VulkanSwapChain::SetVSync` and recreate. |
 | Medium | Scene scripts | Adding a `NativeScriptComponent` from inside a script's `OnCreate`/`OnUpdate` invalidates the reference being iterated. | Defer structural changes until after the script system. |
-| Medium | Shutdown | `EventDispatcher` is never deleted, `Log::Shutdown` is never called, and the editor's `SceneRenderer` leaks. | Delete them in `Application::ShutDown`; use `Scope<SceneRenderer>`. |
 | Medium | Scene | `SceneRenderer::RenderScene` uses an owning group, not a view. `Scene::m_Registry` is public. There's no `DestroyEntity`. | See the [Roadmap](Roadmap) (S1, E3). |
 | Low | `VulkanDescriptorBuilder` | Pool sizes are appended per binding instead of summed. `Begin()` hard-codes 2 frames. | Sum per type; use `MAX_FRAMES_IN_FLIGHT`. |
 | Low | `UUID` | `UUID(long)` is declared but never defined, and `long` is 32-bit on Windows. | `UUID(uint64_t)`, defined. |
@@ -28,6 +26,8 @@ Open bugs and gaps on `main` once [PR #27](https://github.com/joelnl74/Hydro/pul
 | Low | `VulkanSwapChain` | The present render pass isn't rebuilt if the surface format changes on recreate (rare, e.g. toggling HDR). | Compare formats in `Recreate`. |
 | Low | `HierachyWindow.cpp` | The entity name is passed to `TreeNodeEx` as a format string, so a `%` in a name breaks it. | Pass `"%s", name`. |
 | Low | `VulkanRendererContext` | `VkInstance` and the device are `static` members. | Pass the context explicitly. |
+| Low | `VulkanDevice`, `VulkanSwapChain` | Set up in the constructor (+ `Create`) instead of `Init`, unlike the other renderer parts. | Move to `Init` / `Shutdown` (see [Subsystems](Subsystems#known-gaps)). |
+| Low | `Core/DeltaTime.h` | Unused since the `Time` subsystem. | Delete it. |
 | Low | Warnings | Unused locals in `WindowsWindow.cpp` / `VulkanPipeline.cpp`; `-Wreorder` in `VertexBufferElement` and `TransformComponent`. | Clean up. |
 
 ## Recently fixed

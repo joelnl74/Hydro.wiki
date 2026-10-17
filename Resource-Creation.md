@@ -33,8 +33,6 @@ The suffix says what role the struct plays.
 
 For example, `ImageSpecification` describes the image resource, while `TextureProperties` describes how a texture made from it is sampled.
 
-`WindowProps` predates this table; it is a `Specification` in role. New types follow the table.
-
 ## Rules
 
 1. **Plain aggregate.** Public fields with default values, no logic, no constructors beyond what aggregate initialisation gives you. A default-constructed spec must create something valid.
@@ -53,6 +51,8 @@ The object created from a spec owns its GPU handles:
 
 `VulkanImage` and `VulkanRenderPass` follow this. Older wrappers (`VulkanPipeline`, `VulkanShader`, buffers, `VullkanTexture`) still use a manual `Destroy()`. Move them over when you change them.
 
+This RAII rule is for resources only. Subsystems and their parts (`Renderer`, `VulkanRendererContext`, `VulkanFrameContext`, ...) are started and stopped explicitly with `Init` / `Shutdown` instead; see [Subsystems](Subsystems).
+
 ## Current inventory
 
 | Struct | Used by | Status |
@@ -62,7 +62,8 @@ The object created from a spec owns its GPU handles:
 | `ShaderSpecification`, `ShaderInformation` | `VulkanShader` | In use |
 | `PipelineSpecification` | `VulkanPipeline` | In use; `Topology`, culling, depth and wireframe fields are not applied yet |
 | `VulkanImageInfo` | `VulkanImage` | Output |
-| `WindowProps` | `Window::Create` | In use |
+| `WindowSpecification` (`Core/Window.h`) | `Window::Init` | In use (was `WindowProps`) |
+| `ApplicationSpecification` (`Core/Application.h`) | `Application` constructor | In use: application name and main window |
 | `ProjectConfig` | `Project` | In use |
 
 ## Adding a new resource
