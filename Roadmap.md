@@ -37,6 +37,7 @@ Quick wins to slot in any time: delete the dead files (`DeltaTime.h`, `LayerCont
 | Scripts | `ScriptRegistry`: scripts saved by name, several per entity, added and removed in the inspector; example scripts Spin and Bob |
 | Docs | [Components](Components) page; `docs/` and the mirrored pages updated |
 | Editor settings | **View > Editor Settings**: theme (Hydro, Dark, Light, Classic), sizes, colours and font scale, saved to `EditorSettings.yaml` (Oxygen only) |
+| Editor look (Oct 19) | The Hydro theme family (Hydro, Abyss, Glacier) built from one accent colour; Open Sans fonts (`ImGuiLayerSpecification`); the menu-bar droplet and waterline; icon play controls; play-mode tint. Editor Settings got pages for play mode, the editor camera (`EditorCameraSettings`), the console, startup (reopen last project/scene) and autosave |
 | Tooling (Oct 19) | `.clang-format`, `.editorconfig`, `.gitattributes`, `/W4` with vendored code excluded, `FatalWarnings` switch; GCC warnings fixed. The agreed architecture changes are A1–A12 below |
 
 ## Scene
@@ -71,6 +72,7 @@ Quick wins to slot in any time: delete the dead files (`DeltaTime.h`, `LayerCont
 | ED4 | Undo / redo (command stack for inspector edits, create/delete) | Open |
 | ED5 | Editor and Game windows, play controls, Console, typed inspector fields, script UI | Done (Oct 18, 2026) |
 | ED6 | Project window: thumbnails for textures, create/rename/delete assets | Partly: browse, open scenes, drag prefabs, delete |
+| ED7 | Editor look and preferences: themes, fonts, play-mode tint, camera/console/startup/autosave settings | Done (Oct 19, 2026). Next: icon font for buttons and the hierarchy, recent-projects list, keyboard shortcut settings, runtime font rebuild (needs the ImGui upgrade) |
 
 ## Rendering
 

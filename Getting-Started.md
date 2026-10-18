@@ -35,6 +35,7 @@ Oxygen opens `Oxygen/project/Sandbox.hyproj` and its start scene.
 - **Game** window: what the game's primary camera sees.
 - **Play** (top bar) runs a copy of the scene; **Stop** throws it away. Add the **Spin** or **Bob** script to a sprite (**Inspector > Add Component > Script**) and press Play.
 - **Console** (next to Project): the engine and application log.
+- **View > Editor Settings**: theme and accent colour, play-mode tint, editor camera speeds, console columns, reopening the last scene and autosave. **Save** keeps them in `Oxygen/EditorSettings.yaml`.
 
 More in [Architecture](Architecture#the-editor-oxygen) and [Components](Components).
 
