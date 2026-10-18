@@ -1,15 +1,31 @@
 # Roadmap
 
-Next steps for the scene, ECS and rendering, with status as of October 18, 2026. New work follows the [Coding conventions](Coding-Conventions).
+Next steps for the scene, ECS, editor and rendering, with status as of October 18, 2026. New work follows the [Coding conventions](Coding-Conventions).
 
-## Suggested order
+## Recommended next steps
 
-1. Remaining rendering foundation: dynamic rendering and depth (R3), and the high-priority [known issues](Known-Issues).
-2. Entity lifecycle and safer ECS (S1, E3, E6), then an EnTT upgrade (E2).
-3. ~~Cameras and a scene-driven render camera (R8, S2).~~ Done (Oct 18, 2026).
-4. Textures, blending and more 2D primitives (R5).
-5. Hierarchy and serialization (S3, S4); play mode (S5) done Oct 18, 2026.
-6. 3D meshes (R9), once the 2D path is solid.
+Updated October 18, 2026, after cameras, play mode, render views, the script registry and the Console landed. In order:
+
+1. **Build and validate.** A lot changed without an MSVC build: build Debug, run with validation on, press Play/Stop, resize the Editor and Game windows, toggle wireframe and hot-reload a shader. Make `VK_CHECK_RESULT` assert in Debug first, so failures stop at the call (see [Known issues](Known-Issues)).
+2. **Safer entities (S1, E6).** `GetEntityByUUID`, `DuplicateEntity`, a private registry with `View<Ts...>()`, and `Entity` asserts. This unblocks keeping the selection across Play/Stop, duplicating in the editor, and scripts finding other entities.
+3. **Editor workflow (ED1–ED3).** Click-to-select in the Editor window (entity-ID attachment, R4), a transform gizmo (ImGuizmo: Hydro's premake already has a filter for `vendor/ImGuizmo`, add it as a submodule), Ctrl+D duplicate and focus-on-selection. The biggest day-to-day improvement for building scenes.
+4. **Textured sprites (R5, E4).** `VullkanTexture` through VMA with `ImageSpecification` + `TextureProperties` (Medium issue), a texture asset in `SpriteRendererComponent` (so `TilingFactor` means something), and sprite sort order.
+5. **Hierarchy (S3).** `RelationshipComponent`, world transforms with a dirty flag, a real tree in the Hierarchy window.
+6. **Scripts, next steps (E7).** A game module DLL with script reload, then script fields shown in the inspector and saved.
+7. **Rendering foundation (R3, R7), then 3D (R9).** Decide on Vulkan 1.3 (dynamic rendering, synchronization2), add depth, a growing descriptor allocator, then meshes.
+
+Quick wins to slot in any time: delete the dead files (`DeltaTime.h`, `LayerController.*`, `VulkanRenderCommandBuffer`, `VulkanBuffer`, `Renderer3D`'s unreachable code), fix `BIT(x)`, clear the compiler warnings.
+
+## Recently added (October 18, 2026)
+
+| Area | What |
+| --- | --- |
+| Cameras | `Camera` (clip space handled once: `*_ZO` depth, Y flip), `SceneCamera` + `CameraComponent` (saved, primary camera), `EditorCamera` (orbit, pan, zoom, 2D mode) |
+| Scene | `OnUpdateRuntime` / `OnUpdateEditor` / `OnViewportResize`, `GetPrimaryCameraEntity`, `Scene::Copy` with `CopyableComponents` |
+| Rendering | `RenderView` (several offscreen views per frame, each with its own camera), `Renderer2D::BeginScene(view, ...)` / `EndScene`, views instead of an owning group |
+| Editor | Separate **Editor** and **Game** windows; **Play / Pause / Step / Stop** in the top bar; typed input fields in the inspector; **Console** window with the engine and client log |
+| Scripts | `ScriptRegistry`: scripts saved by name, several per entity, added and removed in the inspector; example scripts Spin and Bob |
+| Docs | [Components](Components) page; `docs/` and the mirrored pages updated |
 
 ## Scene
 
@@ -32,6 +48,17 @@ Next steps for the scene, ECS and rendering, with status as of October 18, 2026.
 | E5 | Ordered systems: scripts → physics → transform propagation → render submission | Partly: the order is documented in [Scene, ECS and systems](Scene-and-ECS); there's no scheduler yet |
 | E6 | Safe handles: `Entity` asserts the handle is valid and the component exists | Open |
 | E7 | User scripts: `ScriptRegistry` (save scripts by name, add them in the editor), then a game module DLL with script reload, then script fields in the inspector (see [Components](Components#where-scripts-go-next)) | Partly: `ScriptRegistry` done (Oct 18, 2026) |
+
+## Editor (Oxygen)
+
+| ID | Item | Status |
+| --- | --- | --- |
+| ED1 | Click-to-select in the Editor window (needs the entity-ID attachment, R4) | Open |
+| ED2 | Transform gizmo (ImGuizmo) for translate / rotate / scale | Open |
+| ED3 | Duplicate (Ctrl+D), focus on selection (F), keyboard shortcuts for Play / Stop | Open |
+| ED4 | Undo / redo (command stack for inspector edits, create/delete) | Open |
+| ED5 | Editor and Game windows, play controls, Console, typed inspector fields, script UI | Done (Oct 18, 2026) |
+| ED6 | Project window: thumbnails for textures, create/rename/delete assets | Partly: browse, open scenes, drag prefabs, delete |
 
 ## Rendering
 

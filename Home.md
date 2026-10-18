@@ -14,7 +14,7 @@ Hydro is a Vulkan game engine for Windows, built as a static library. **Oxygen**
 | [Subsystems](Subsystems) | Startup and shutdown order, lifecycle rules, the engine vocabulary and how to name subsystems |
 | [Coding conventions](Coding-Conventions) | Style rules and the checklist for every change |
 | [Known issues](Known-Issues) | Open bugs, by priority |
-| [Roadmap](Roadmap) | Next steps for scene, ECS and rendering, with status |
+| [Roadmap](Roadmap) | Recommended next steps, what was added recently, and every scene, ECS, editor and rendering item with its status |
 | [Code review, October 2026](Code-Review-2026-10) | What the engine review found and what was fixed |
 
 ## Keeping this up to date
