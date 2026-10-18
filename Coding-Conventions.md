@@ -61,7 +61,7 @@ These rules keep the engine consistent. The reasons behind them are on [Architec
 | `.clang-format` | Tabs (4), Allman braces, indented `namespace Hydro`, `public:` at class level, `Type* name`, sorted includes, no column limit. Visual Studio uses it for Ctrl+K, Ctrl+D (enable ClangFormat support; clang-format 17+, i.e. VS 2022 17.8+). Format the file you're editing; whole-repo formatting goes in its own commit. Vendored folders have formatting off |
 | `.editorconfig` | UTF-8, CRLF, tabs, final newline, no trailing whitespace; 2 spaces for YAML, `.hyscene`, `.hyprefab`, `.hyproj` |
 | `.gitattributes` | LF in git, CRLF in the working copy, binaries marked |
-| Warnings | `/W4` for `Hydro` and `Oxygen`; vendored headers are external (`/external:W0`) and vendored sources have warnings off. `FatalWarnings = true` in the root `premake5.lua` makes warnings errors: on once the build is clean |
+| Warnings | `/W4` for `Hydro` and `Oxygen`; vendored headers are listed with `ExternalIncludeDirs` (`Dependencies.lua`) so they are external (`/external:W0`) and vendored sources have warnings off. `FatalWarnings = true` in the root `premake5.lua` makes warnings errors: on once the build is clean |
 
 Planned: a doctest project and a GitHub Actions build that must pass (Roadmap A2).
 

@@ -330,8 +330,8 @@ Done earlier: split `VulkanSwapChain` (PR #27); explicit frame loop with real de
 - [x] `.clang-format` at the root (tabs, Allman, indented `namespace Hydro`, sorted includes, no column limit); `DisableFormat` in `Hydro/vendor` and `vendor`
 - [x] `.editorconfig`: CRLF, tabs, UTF-8; 2 spaces for YAML, `.hyscene`, `.hyprefab`, `.hyproj`
 - [x] `.gitattributes`: LF in git, CRLF on checkout, binaries marked
-- [x] premake: `warnings "Extra"` (`/W4`), vendored headers in `externalincludedirs` with `externalwarnings "Off"`, vendored sources and `imgui_impl_*` with warnings off
-- [x] `FatalWarnings` switch in the root `premake5.lua` (`fatalwarnings { "All" }`, `/WX`)
+- [x] premake: `warnings "Extra"` (`/W4`), vendored headers through `ExternalIncludeDirs` (`Dependencies.lua`; works with the bundled premake 5.0.0-beta1), vendored sources and `imgui_impl_*` with warnings off
+- [x] `FatalWarnings` switch in the root `premake5.lua` (`flags { "FatalCompileWarnings" }`, `/WX`)
 - [x] Fix the GCC `-Wall -Wextra` warnings (`-Wreorder` in `VertexBufferElement`, unused locals and parameters, missing switch cases)
 - [ ] Run `git add --renormalize .` once and commit the line-ending normalisation on its own
 - [ ] Build Debug and Release in MSVC, fix the remaining `/W4` warnings (expect conversions, C4244/C4267)
