@@ -1,6 +1,6 @@
 # Roadmap
 
-Next steps for the scene, ECS, editor and rendering, with status as of October 18, 2026. New work follows the [Coding conventions](Coding-Conventions).
+Next steps for the scene, ECS, editor, rendering, core systems, runtime, assets, physics, audio and runtime UI, with status as of October 18, 2026. New work follows the [Coding conventions](Coding-Conventions).
 
 ## Recommended next steps
 
@@ -12,7 +12,14 @@ Updated October 18, 2026, after cameras, play mode, render views, the script reg
 4. **Textured sprites (R5, E4).** `VullkanTexture` through VMA with `ImageSpecification` + `TextureProperties` (Medium issue), a texture asset in `SpriteRendererComponent` (so `TilingFactor` means something), and sprite sort order.
 5. **Hierarchy (S3).** `RelationshipComponent`, world transforms with a dirty flag, a real tree in the Hierarchy window.
 6. **Scripts, next steps (E7).** A game module DLL with script reload, then script fields shown in the inspector and saved.
-7. **Rendering foundation (R3, R7), then 3D (R9).** Decide on Vulkan 1.3 (dynamic rendering, synchronization2), add depth, a growing descriptor allocator, then meshes.
+7. **Runtime (RT1–RT4).** A `Runtime` application with no editor: it opens a project, loads its start scene, runs `OnUpdateRuntime` and draws the primary camera full screen. It needs a pass that draws a `RenderView` straight to the swapchain instead of through ImGui. This is the first build of a game you can hand to someone.
+8. **Assets (AS1–AS3).** An `AssetManager` with handles and an asset registry, so textures, fonts, sounds and scenes are referenced by ID instead of path. Textured sprites, fonts and audio all build on it.
+9. **2D physics (P1–P5).** Box2D behind a `PhysicsEngine` + per-scene `PhysicsScene`, rigidbody and collider components, a fixed timestep, collision callbacks for scripts. Fits right after play mode, which already copies the scene.
+10. **Runtime UI (U1–U6).** FreeType text first (needed by everything else), then canvas + rect transforms, then widgets (button, slider, toggle, input field) and layout.
+11. **Audio (AU1–AU4).** An `AudioEngine` on miniaudio, sounds as assets, audio source/listener components.
+12. **Rendering foundation (R3, R7), then 3D (R9).** Decide on Vulkan 1.3 (dynamic rendering, synchronization2), add depth, a growing descriptor allocator, then meshes.
+
+Physics, UI text and audio are independent of each other once assets (8) exist; pick the order by what the first game needs.
 
 Quick wins to slot in any time: delete the dead files (`DeltaTime.h`, `LayerController.*`, `VulkanRenderCommandBuffer`, `VulkanBuffer`, `Renderer3D`'s unreachable code), fix `BIT(x)`, clear the compiler warnings.
 
@@ -74,6 +81,86 @@ Quick wins to slot in any time: delete the dead files (`DeltaTime.h`, `LayerCont
 | R8 | `SceneCamera` and `EditorCamera`; depth range and Y flip handled once, in the camera | Done (Oct 18, 2026): `Camera::Perspective`/`Orthographic` use `*_ZO` and flip Y; front face is counter-clockwise; the viewport image is no longer flipped in ImGui |
 | R9 | 3D path: mesh asset, `MeshComponent`, depth testing, basic lit shader | Open |
 | R10 | GPU debugging: debug messenger, object names, pass labels, timestamps | Partly: messenger (PR #27) and 2D-pass timestamps (PR #26) |
+
+## Core engine systems
+
+Subsystems follow [Subsystems](Subsystems): explicit `Init` / `Shutdown` called by `Application`, at the positions planned there.
+
+| ID | Item | Status |
+| --- | --- | --- |
+| C1 | **Input**: action maps (named actions bound to keys, mouse and gamepad buttons, axes), pressed/released this frame, gamepads through GLFW. `Input` becomes a subsystem after `Window` when it gains state | Open (`Input` is a stateless polling facade today) |
+| C2 | **Events**: stop propagation on `Handled`, typed `Dispatch<T>`, proper button/codepoint types ([#38](https://github.com/joelnl74/Hydro/issues/38)) | Open |
+| C3 | **Jobs**: `JobScheduler` (thread pool + job graph) after `Time`, for asset loading, physics and culling | Open |
+| C4 | **File system**: one place for paths (project, assets, engine resources, user data), file watching for every asset (shaders already use `FileWatcher`) | Partly: `Project` paths, `FileWatcher` |
+| C5 | **Profiling**: CPU scopes (`HY_PROFILE_SCOPE`) per system and per subsystem, GPU timestamps per pass, shown in Stats; optional Tracy | Partly: `Time` frame phases, 2D-pass GPU time |
+| C6 | **Memory**: frame (linear) allocator for per-frame data, allocation tracking in Stats | Open |
+| C7 | **Error handling**: `HY_CORE_VERIFY`, `VK_CHECK_RESULT` asserting in Debug ([#35](https://github.com/joelnl74/Hydro/issues/35)), crash log flush | Partly: `HY_CORE_ASSERT` |
+| C8 | **Configuration**: engine/user settings file next to the project (window size, vsync, last project), command-line options | Partly: `.hyproj` with renderer settings |
+| C9 | **Runtime application**: see [Runtime](#runtime) | Open |
+| C10 | **Animation**: sprite-sheet animation component and system, tweening helpers for scripts | Open |
+| C11 | **Particles**: 2D particle emitter component, CPU first (batched through `Renderer2D`), GPU later | Open |
+
+## Runtime
+
+A third project next to `Hydro` and `Oxygen`: the game as players run it. It links the engine and the game's scripts, but no editor code and no ImGui windows.
+
+| ID | Item | Status |
+| --- | --- | --- |
+| RT1 | `Runtime` project (premake, executable): an `Application` subclass with a `RuntimeLayer` that opens a `.hyproj` (path from the command line or next to the executable), loads its start scene, calls `OnUpdateRuntime` every frame and `SceneRenderer::RenderRuntime` into one `RenderView` | Open |
+| RT2 | Present a `RenderView` to the swapchain without ImGui: a full-screen pass in `Renderer` (`Renderer::SetPresentView(view)`) that samples the view's image; the view follows the window size, and `Scene::OnViewportResize` gets the window size | Open |
+| RT3 | Window options for the game: title from the project, start size, fullscreen / borderless / windowed, vsync from `RendererSettings`, cursor mode; saved in the project (`ProjectConfig.Runtime`) | Open |
+| RT4 | Scripts in the runtime: the same `ScriptRegistry` registration as the editor (the game's scripts in a shared static library, later the game module DLL from E7) | Open |
+| RT5 | Scene switching from scripts (`SceneManager::LoadScene("Level2")` style: load by asset handle, swap at the end of the frame) | Open |
+| RT6 | Build / package from the editor (**File > Build**): copy the runtime executable, `shaderc_shared.dll` (or precompiled `.spv`), the project file and its assets into an output folder | Open |
+| RT7 | Shipping config (`Dist`): no validation layers, no shader hot reload, logs to file only, assets later packed into one archive | Partly: `Dist` turns off validation and hot reload |
+
+## Assets
+
+| ID | Item | Status |
+| --- | --- | --- |
+| AS1 | `AssetManager` subsystem (after `Renderer`): `AssetHandle` (UUID), load/unload, reference counting, per-type importers | Open |
+| AS2 | Asset registry file per project (handle → path, type, import settings), so moving a file keeps references | Open |
+| AS3 | Asset types: texture, font, sound, scene, prefab, shader; components reference assets by handle (sprite texture, text font, audio clip) | Open |
+| AS4 | Hot reload for every asset type through `FileWatcher` (shaders already reload) | Partly: shaders |
+| AS5 | Editor: Project window thumbnails, drag assets onto component fields, import settings in the inspector | Partly: drag prefabs and scenes |
+
+## Physics (Box2D)
+
+2D physics with [Box2D](https://github.com/erincatto/box2d) (v3, C API). It follows the planned names: a `PhysicsEngine` subsystem after `ScriptEngine`, and one `PhysicsScene` (a Box2D world) per runtime scene.
+
+| ID | Item | Status |
+| --- | --- | --- |
+| P1 | Add Box2D as a submodule; `PhysicsEngine` subsystem (`Init` / `Shutdown`), `PhysicsScene` created on Play from the runtime scene and destroyed on Stop | Open |
+| P2 | Components: `Rigidbody2DComponent` (static / dynamic / kinematic, fixed rotation, gravity scale, damping), `BoxCollider2DComponent`, `CircleCollider2DComponent` (offset, size/radius, density, friction, restitution, sensor), later polygon/capsule/chain | Open |
+| P3 | Fixed timestep (e.g. 60 Hz with an accumulator) in `Scene::OnUpdateRuntime`: scripts → physics step → write body transforms back to `TransformComponent`. Frame order and docs updated | Open |
+| P4 | Contacts and triggers: begin/end events delivered to scripts (`OnCollisionBegin/End`, `OnTriggerBegin/End`) after the step, never during it | Open |
+| P5 | Queries for scripts: raycast, overlap box/circle; apply force / impulse / set velocity through a small `Rigidbody2D` script API | Open |
+| P6 | Saving and play copy: physics components in `EntitySerializer` and `CopyableComponents`; inspector UI | Open |
+| P7 | Debug draw: collider outlines in the Editor window (lines in `Renderer2D`, needs R5 line rendering); physics stats in Stats | Open |
+| P8 | Joints (distance, revolute, prismatic, weld, mouse) and collision layers/masks | Open |
+
+## Audio
+
+| ID | Item | Status |
+| --- | --- | --- |
+| AU1 | `AudioEngine` subsystem (after `AssetManager`) on [miniaudio](https://miniaud.io) (single header, WAV/MP3/FLAC; OGG via stb_vorbis): device, mixer, `Init` / `Shutdown` | Open |
+| AU2 | `AudioClip` asset (decoded or streamed), `AudioSourceComponent` (clip, volume, pitch, loop, play on start, spatial), `AudioListenerComponent` (on the camera by default) | Open |
+| AU3 | Audio system in `OnUpdateRuntime`: start/stop sources with play mode, 2D panning/attenuation from transforms; script API (`Play`, `Stop`, `PlayOneShot`) | Open |
+| AU4 | Mixer groups (master, music, SFX, UI) with volumes saved in the project; editor preview of clips | Open |
+
+## Runtime UI
+
+In-game UI (not the editor's ImGui): screen-space canvases drawn after the scene, built from entities and components so they are saved, copied on Play and edited in the inspector.
+
+| ID | Item | Status |
+| --- | --- | --- |
+| U1 | **Text**: FreeType (with msdfgen/msdf-atlas-gen for sharp scaling) → `Font` asset with a glyph atlas texture; `Renderer2D::DrawString`; kerning, line breaks, alignment, UTF-8 | Open (needs AS1, R5 textures) |
+| U2 | **Canvas**: `CanvasComponent` (screen space overlay / world space, reference resolution and scale mode), drawn into the view after the scene with its own orthographic camera | Open |
+| U3 | **Layout**: `RectTransformComponent` (anchors, pivot, size, offsets) resolved by a UI layout system; later horizontal/vertical/grid layout groups | Open |
+| U4 | **Visuals**: `UIImageComponent` (texture, colour, nine-slice), `UITextComponent` (font, size, colour, alignment) | Open |
+| U5 | **Interaction**: UI event system (hover, press, click, drag, focus) from `Input` in the Game window / runtime; draw order decides who gets the click | Open |
+| U6 | **Widgets**: button, toggle, slider, scrollbar/scroll view, input field, dropdown; callbacks to scripts | Open |
+| U7 | Editor: create UI entities, edit rect transforms in the Editor window, preview in the Game window | Open |
 
 ## Design improvements
 
