@@ -1,12 +1,15 @@
 # Roadmap
 
-Next steps for the scene, ECS, editor, rendering, core systems, runtime, assets, physics, audio and runtime UI, with status as of October 18, 2026. New work follows the [Coding conventions](Coding-Conventions).
+Next steps for the scene, ECS, editor, rendering, core systems, runtime, assets, physics, audio and runtime UI, with status as of October 19, 2026. New work follows the [Coding conventions](Coding-Conventions).
 
 ## Recommended next steps
 
-Updated October 18, 2026, after cameras, play mode, render views, the script registry and the Console landed. In order:
+Updated October 19, 2026, after the architecture and code-style review ([Architecture and code quality](#architecture-and-code-quality)). In order:
 
-1. **Build and validate.** A lot changed without an MSVC build: build Debug, run with validation on, press Play/Stop, resize the Editor and Game windows, toggle wireframe and hot-reload a shader. Make `VK_CHECK_RESULT` assert in Debug first, so failures stop at the call (see [Known issues](Known-Issues)).
+1. **Build, validate and clean up warnings (A1).** Regenerate the projects, build Debug at `/W4` in MSVC and fix what it reports, then set `FatalWarnings = true`. Run with validation on: Play/Stop, resize the Editor and Game windows, toggle wireframe, hot-reload a shader. Make `VK_CHECK_RESULT` assert in Debug, so failures stop at the call.
+   - **Tests and CI (A2).** A doctest project and a GitHub Actions Debug build, so every later refactor is checked.
+   - **Deletion queue, RAII and `Scope` (A3, A4).** Before more GPU objects are added: buffers, then pipeline/descriptors, then textures with VMA.
+   - **`SystemContext` and stages (A5).** Before physics adds the first fixed-step system.
 2. **Safer entities (S1, E6).** `GetEntityByUUID`, `DuplicateEntity`, a private registry with `View<Ts...>()`, and `Entity` asserts. This unblocks keeping the selection across Play/Stop, duplicating in the editor, and scripts finding other entities.
 3. **Editor workflow (ED1–ED3).** Click-to-select in the Editor window (entity-ID attachment, R4), a transform gizmo (ImGuizmo: Hydro's premake already has a filter for `vendor/ImGuizmo`, add it as a submodule), Ctrl+D duplicate and focus-on-selection. The biggest day-to-day improvement for building scenes.
 4. **Textured sprites (R5, E4).** `VullkanTexture` through VMA with `ImageSpecification` + `TextureProperties` (Medium issue), a texture asset in `SpriteRendererComponent` (so `TilingFactor` means something), and sprite sort order.
@@ -21,9 +24,9 @@ Updated October 18, 2026, after cameras, play mode, render views, the script reg
 
 Physics, UI text and audio are independent of each other once assets (8) exist; pick the order by what the first game needs.
 
-Quick wins to slot in any time: delete the dead files (`DeltaTime.h`, `LayerController.*`, `VulkanRenderCommandBuffer`, `VulkanBuffer`, `Renderer3D`'s unreachable code), fix `BIT(x)`, clear the compiler warnings.
+Quick wins to slot in any time: delete the dead files (`DeltaTime.h`, `LayerController.*`, `VulkanRenderCommandBuffer`, `VulkanBuffer`, `Renderer3D`'s unreachable code), fix `BIT(x)`.
 
-## Recently added (October 18, 2026)
+## Recently added (October 18–19, 2026)
 
 | Area | What |
 | --- | --- |
@@ -33,6 +36,8 @@ Quick wins to slot in any time: delete the dead files (`DeltaTime.h`, `LayerCont
 | Editor | Separate **Editor** and **Game** windows; **Play / Pause / Step / Stop** in the top bar; typed input fields in the inspector; **Console** window with the engine and client log |
 | Scripts | `ScriptRegistry`: scripts saved by name, several per entity, added and removed in the inspector; example scripts Spin and Bob |
 | Docs | [Components](Components) page; `docs/` and the mirrored pages updated |
+| Editor settings | **View > Editor Settings**: theme (Hydro, Dark, Light, Classic), sizes, colours and font scale, saved to `EditorSettings.yaml` (Oxygen only) |
+| Tooling (Oct 19) | `.clang-format`, `.editorconfig`, `.gitattributes`, `/W4` with vendored code excluded, `FatalWarnings` switch; GCC warnings fixed. The agreed architecture changes are A1–A12 below |
 
 ## Scene
 
@@ -51,8 +56,8 @@ Quick wins to slot in any time: delete the dead files (`DeltaTime.h`, `LayerCont
 | E1 | Scripts as data: `ScriptableEntity` + `NativeScriptComponent` holding factories and heap instances | Done (PR #27) |
 | E2 | Upgrade EnTT (`all_of`/`any_of`, `view`, construction/destruction signals) | Open |
 | E3 | Views instead of owning groups (`SceneRenderer::RenderScene`) | Done (Oct 18, 2026): `SceneRenderer` submits sprites from a view |
-| E4 | Components: `CameraComponent`, textured sprites, `MeshComponent`, cached world matrix; one component type list for serialization, editor and scene copy | Partly: `CameraComponent`; `CopyableComponents` is the list `Scene::Copy` uses (Oct 18, 2026). Serialization and the editor don't use it yet |
-| E5 | Ordered systems: scripts → physics → transform propagation → render submission | Partly: the order is documented in [Scene, ECS and systems](Scene-and-ECS); there's no scheduler yet |
+| E4 | Components: `CameraComponent`, textured sprites, `MeshComponent`, cached world matrix; one component type list for serialization, editor and scene copy | Partly: `CameraComponent`; `CopyableComponents` is the list `Scene::Copy` uses (Oct 18, 2026). Serialization and the editor don't use it yet; the component registry (A6) replaces it |
+| E5 | Ordered systems: scripts → physics → transform propagation → render submission | Partly: the order is documented in [Scene, ECS and systems](Scene-and-ECS); there's no scheduler yet. Next: `SystemContext` and a stage list (A5) |
 | E6 | Safe handles: `Entity` asserts the handle is valid and the component exists | Open |
 | E7 | User scripts: `ScriptRegistry` (save scripts by name, add them in the editor), then a game module DLL with script reload, then script fields in the inspector (see [Components](Components#where-scripts-go-next)) | Partly: `ScriptRegistry` done (Oct 18, 2026) |
 
@@ -100,6 +105,38 @@ Subsystems follow [Subsystems](Subsystems): explicit `Init` / `Shutdown` called 
 | C10 | **Animation**: sprite-sheet animation component and system, tweening helpers for scripts | Open |
 | C11 | **Particles**: 2D particle emitter component, CPU first (batched through `Renderer2D`), GPU later | Open |
 
+### Tasks
+
+**Input (C1)**
+- [ ] `InputAction` asset/struct: name, bindings (key, mouse button, gamepad button), axis bindings (two keys or a stick)
+- [ ] Per-frame state: `IsPressed`, `WasPressedThisFrame`, `WasReleasedThisFrame`, `GetAxis`
+- [ ] Gamepads through `glfwGetGamepadState`; connect/disconnect events
+- [ ] Turn `Input` into a subsystem (`Init` after `Window`) once it keeps state; update [Subsystems](Subsystems)
+- [ ] Input only reaches the game when the Game window is focused (editor) or always (runtime)
+
+**Events (C2, [#38](https://github.com/joelnl74/Hydro/issues/38))**
+- [ ] `Application::OnEvent` stops walking layers when `e.Handled`
+- [ ] `EventDispatcher::Dispatch<T>(fn)` helper
+- [ ] `MouseButtonEvent` stores `MouseButton`; `KeyTypedEvent` stores a `uint32_t` codepoint
+
+**Jobs (C3)**
+- [ ] `JobScheduler` subsystem after `Time`: worker threads, `Submit(fn)`, `Wait(handle)`, a counter-based dependency
+- [ ] First users: texture decoding and scene loading off the main thread
+
+**Profiling and errors (C5, C7)**
+- [ ] `HY_PROFILE_SCOPE(name)` macro writing into a per-frame list, shown in Stats as a tree
+- [ ] GPU timestamps per `RenderView` pass (today: one for all 2D passes)
+- [ ] Optional Tracy build switch in premake
+- [ ] `HY_CORE_VERIFY`; `VK_CHECK_RESULT` asserts in Debug ([#35](https://github.com/joelnl74/Hydro/issues/35)); flush the log on a crash
+
+**Config (C8)**
+- [ ] `EngineConfig` (`hydro.yaml` next to the executable / in the user folder): last project, window size and position, editor layout file
+- [ ] Command line: `--project <path>`, `--scene <path>`, `--validation`
+
+**Animation and particles (C10, C11)**
+- [ ] `SpriteAnimationComponent` (frames from a sprite sheet, frame time, loop) + system in `OnUpdateRuntime`
+- [ ] `ParticleEmitterComponent` (rate, lifetime, start/end colour and size, velocity range) + a CPU particle system drawing through `Renderer2D`
+
 ## Runtime
 
 A third project next to `Hydro` and `Oxygen`: the game as players run it. It links the engine and the game's scripts, but no editor code and no ImGui windows.
@@ -114,6 +151,31 @@ A third project next to `Hydro` and `Oxygen`: the game as players run it. It lin
 | RT6 | Build / package from the editor (**File > Build**): copy the runtime executable, `shaderc_shared.dll` (or precompiled `.spv`), the project file and its assets into an output folder | Open |
 | RT7 | Shipping config (`Dist`): no validation layers, no shader hot reload, logs to file only, assets later packed into one archive | Partly: `Dist` turns off validation and hot reload |
 
+### Tasks
+
+**RT1: the `Runtime` project**
+- [ ] `Runtime/premake5.lua` (ConsoleApp in Debug/Release, WindowedApp in Dist), add to the workspace; links `Hydro`
+- [ ] `RuntimeApplication : Application` with `RuntimeLayer`; window title from the project
+- [ ] `RuntimeLayer::OnAttach`: `Project::Load(path)`, apply `Renderer::SetSettings`, load the start scene with `SceneSerializer`, create one `RenderView`
+- [ ] `RuntimeLayer::OnUpdate`: `scene->OnUpdateRuntime(dt)`, then `SceneRenderer::RenderRuntime(view)`
+- [ ] `OnDetach`: destroy the scene (scripts get `OnDestroy`), the view, `Project::Close()`
+- [ ] Clear error on screen / in the log when the project or start scene is missing
+
+**RT2: present a view without ImGui**
+- [ ] `Renderer::SetPresentView(RenderView*)`: in the swapchain pass, draw a full-screen triangle sampling the view's image (small blit pipeline + shader)
+- [ ] Don't create the ImGui layer in the runtime (or make it optional, for a debug overlay)
+- [ ] Window resize → `view.SetSize` + `scene->OnViewportResize`
+- [ ] Letterbox option for a fixed aspect ratio
+
+**RT3–RT4: window and scripts**
+- [ ] `ProjectConfig.Runtime`: window mode (windowed / borderless / fullscreen), start size, cursor visible/locked; read by `RuntimeApplication`
+- [ ] Move game scripts into a `GameScripts` static library (or the E7 DLL) used by both Oxygen and Runtime; one `RegisterScripts()` entry point
+
+**RT5–RT7: scenes, builds, shipping**
+- [ ] `SceneManager` (or `Scene` helper) to request a scene change from a script; applied at the end of the frame
+- [ ] **File > Build** in Oxygen: pick an output folder, copy `Runtime.exe` (renamed to the project name), DLLs, `.hyproj`, `Assets/`, shaders
+- [ ] `Dist`: log to file only, no validation, no hot reload; later precompiled `.spv` and an asset pack
+
 ## Assets
 
 | ID | Item | Status |
@@ -123,6 +185,16 @@ A third project next to `Hydro` and `Oxygen`: the game as players run it. It lin
 | AS3 | Asset types: texture, font, sound, scene, prefab, shader; components reference assets by handle (sprite texture, text font, audio clip) | Open |
 | AS4 | Hot reload for every asset type through `FileWatcher` (shaders already reload) | Partly: shaders |
 | AS5 | Editor: Project window thumbnails, drag assets onto component fields, import settings in the inspector | Partly: drag prefabs and scenes |
+
+### Tasks
+
+- [ ] `AssetHandle` (UUID) and `AssetType` enum; `Asset` base with handle + type
+- [ ] `AssetManager` subsystem after `Renderer`: `Get<T>(handle)`, `Load`, `Unload`, reference counting, a cache
+- [ ] `AssetRegistry` file per project (`Assets/AssetRegistry.hyr`, YAML): handle → relative path, type, import settings; rebuilt by scanning the asset folder
+- [ ] Importers: texture (stb_image → `Texture2D` with `ImageSpecification` + `TextureProperties`), scene, prefab; later font and audio clip
+- [ ] Components store handles (`SpriteRendererComponent::Texture`), serialized as handles
+- [ ] Project window: show registered assets, drag a texture onto the sprite field in the inspector
+- [ ] Hot reload: `FileWatcher` per loaded file → re-import → components keep their handle
 
 ## Physics (Box2D)
 
@@ -139,6 +211,34 @@ A third project next to `Hydro` and `Oxygen`: the game as players run it. It lin
 | P7 | Debug draw: collider outlines in the Editor window (lines in `Renderer2D`, needs R5 line rendering); physics stats in Stats | Open |
 | P8 | Joints (distance, revolute, prismatic, weld, mouse) and collision layers/masks | Open |
 
+### Tasks
+
+**Setup (P1)**
+- [ ] Add `erincatto/box2d` (v3) as a submodule under `Hydro/vendor/box2d`; premake static-lib project, link from `Hydro`
+- [ ] `PhysicsEngine` subsystem (after `ScriptEngine` in the planned order): global settings (gravity default, velocity/position iterations → sub-steps)
+- [ ] `PhysicsScene` (one `b2WorldId`) owned by the runtime scene: created in `PlayScene` / runtime start, destroyed with the scene
+
+**Components and bodies (P2, P6)**
+- [ ] `Rigidbody2DComponent { Type, FixedRotation, GravityScale, LinearDamping, AngularDamping }` + a runtime-only body id (not saved, not copied)
+- [ ] `BoxCollider2DComponent { Offset, Size, Density, Friction, Restitution, IsSensor }`, `CircleCollider2DComponent { Offset, Radius, ... }`
+- [ ] Create bodies and shapes for every rigidbody when the physics scene starts; destroy them with the entity (`DestroyEntity`) or the scene
+- [ ] Saving in `EntitySerializer`, `CopyableComponents`, inspector sections and **Add Component** entries
+
+**Stepping (P3)**
+- [ ] Fixed timestep in `OnUpdateRuntime`: accumulate `dt`, step at 1/60 s (max N steps per frame)
+- [ ] Before stepping: push kinematic/teleported transforms into Box2D; after: write body position/angle into `TransformComponent` (rotation.z)
+- [ ] Update the frame order in `docs/SceneAndECS.md`: scripts → physics → engine systems → render submission
+
+**Contacts and scripting (P4, P5)**
+- [ ] Read Box2D contact and sensor events after each step; deliver `OnCollisionBegin/End(Entity other)` and `OnTriggerBegin/End` to scripts on both entities
+- [ ] `Rigidbody2D` script helpers: `ApplyForce`, `ApplyImpulse`, `SetLinearVelocity`, `GetLinearVelocity`
+- [ ] Queries: `Physics2D::Raycast(from, to)` → first hit entity + point + normal; `OverlapBox`, `OverlapCircle`
+
+**Debug and extras (P7, P8)**
+- [ ] Collider outlines in the Editor window (needs line drawing in `Renderer2D`, R5); a toggle in the Editor's View menu
+- [ ] Stats: body count, contact count, step time
+- [ ] Collision layers (category/mask bits) per collider; joints later
+
 ## Audio
 
 | ID | Item | Status |
@@ -147,6 +247,18 @@ A third project next to `Hydro` and `Oxygen`: the game as players run it. It lin
 | AU2 | `AudioClip` asset (decoded or streamed), `AudioSourceComponent` (clip, volume, pitch, loop, play on start, spatial), `AudioListenerComponent` (on the camera by default) | Open |
 | AU3 | Audio system in `OnUpdateRuntime`: start/stop sources with play mode, 2D panning/attenuation from transforms; script API (`Play`, `Stop`, `PlayOneShot`) | Open |
 | AU4 | Mixer groups (master, music, SFX, UI) with volumes saved in the project; editor preview of clips | Open |
+
+### Tasks
+
+- [ ] Add miniaudio (single header) under `Hydro/vendor/miniaudio`; one `.cpp` with `MINIAUDIO_IMPLEMENTATION`
+- [ ] `AudioEngine` subsystem (after `AssetManager`): `ma_engine` init/shutdown, master volume, device lost handling
+- [ ] `AudioClip` asset: path, stream vs decode, loaded through the asset manager
+- [ ] `AudioSourceComponent { Clip, Volume, Pitch, Loop, PlayOnStart, Spatial, MinDistance, MaxDistance }` + runtime-only sound handle
+- [ ] `AudioListenerComponent` (default: on the primary camera)
+- [ ] Audio system in `OnUpdateRuntime`: start `PlayOnStart` sources when play begins, update positions for spatial sources, stop everything on Stop
+- [ ] Script API: `Play()`, `Stop()`, `PlayOneShot(clip)`, `SetVolume`
+- [ ] Mixer groups (Master / Music / SFX / UI) with volumes in `ProjectConfig`; a small Audio window in Oxygen
+- [ ] Inspector: clip field with a preview play button
 
 ## Runtime UI
 
@@ -162,22 +274,107 @@ In-game UI (not the editor's ImGui): screen-space canvases drawn after the scene
 | U6 | **Widgets**: button, toggle, slider, scrollbar/scroll view, input field, dropdown; callbacks to scripts | Open |
 | U7 | Editor: create UI entities, edit rect transforms in the Editor window, preview in the Game window | Open |
 
-## Design improvements
+### Tasks
 
-| Item | Status |
-| --- | --- |
-| RAII for every GPU object, plus a per-frame deletion queue | Partly: `VulkanImage`, `VulkanRenderPass`, uniform buffers |
-| Split `VulkanSwapChain` | Done (PR #27) |
-| Remove global and static handles | Open |
-| One memory path through VMA, with persistently mapped dynamic buffers | Open |
-| Keep Vulkan behind the platform layer (Renderer2D still includes the ImGui Vulkan backend) | Open |
-| One error strategy: `HY_CORE_ASSERT` / `HY_CORE_VERIFY` | Partly: `HY_CORE_ASSERT` exists (`Core/Assert.h`); no `VERIFY`, and `VK_CHECK_RESULT` doesn't assert yet |
-| One event path, with `Handled` stopping propagation | Open |
-| Explicit frame loop with real delta time | Done: the `Time` subsystem; `Layer::OnUpdate` and scripts get `Time::GetDeltaTime()` |
-| Explicit startup and shutdown: every subsystem has `Init` / `Shutdown`, called by `Application` in a fixed order and reversed on exit | Done (see [Subsystems](Subsystems)) |
-| Project file with settings: `.hyproj` (YAML) holds the name, asset folder, start scene and render settings; Render Settings and Project Settings windows in Oxygen | Done |
-| Layers owned by the stack (`Scope<Layer>`) | Open |
-| No asset paths inside the engine; shader library | Open |
-| Naming fixes (`VullkanTexture`, `HierachyWindow`, `heigth`) | Open. `LayerController` → `LayerStack` done; naming rules in [Subsystems](Subsystems#naming-subsystems) |
-| Self-contained headers; EnTT on the include path | Partly |
-| Stricter compiler settings (`/W4 /permissive-`) | Open |
+**Text (U1)**
+- [ ] Add FreeType (and msdf-atlas-gen + msdfgen for MSDF) as submodules; premake projects
+- [ ] `Font` asset: load a TTF, bake an MSDF atlas for a character set (ASCII + Latin-1, extendable), keep glyph metrics and kerning
+- [ ] Text shader (MSDF, sharp at any size) and a text batch in `Renderer2D`: `DrawString(text, font, transform, colour)`
+- [ ] UTF-8 decoding, line breaks, alignment (left/centre/right), wrapping width
+- [ ] Use it in the editor first: entity names in the Editor view (optional) and a frame-time overlay in the runtime
+
+**Canvas and layout (U2, U3)**
+- [ ] `CanvasComponent { RenderMode (ScreenSpace / WorldSpace), ReferenceResolution, ScaleMode, SortOrder }`
+- [ ] Screen-space canvases drawn after the scene into the same `RenderView` with an orthographic pixel camera
+- [ ] `RectTransformComponent { AnchorMin, AnchorMax, Pivot, AnchoredPosition, SizeDelta }`; a layout system resolving rects parent → child (needs S3 hierarchy)
+- [ ] Layout groups (horizontal, vertical, grid) and content-size fitting
+
+**Visuals (U4)**
+- [ ] `UIImageComponent { Texture, Colour, NineSlice borders }`
+- [ ] `UITextComponent { Text, Font, Size, Colour, Alignment, Wrap }`
+
+**Interaction and widgets (U5, U6)**
+- [ ] UI event system: hit-test rects in reverse draw order with the mouse (Game window or runtime window), track hover/pressed/focused entity
+- [ ] `ButtonComponent` (normal/hover/pressed colours, `OnClick` → script callback by name)
+- [ ] `ToggleComponent`, `SliderComponent` (min, max, value, fill + handle), `ScrollViewComponent` (mask + content offset), `InputFieldComponent` (text, caret, selection), `DropdownComponent`
+- [ ] Keyboard/gamepad navigation between selectable widgets
+
+**Editor (U7)**
+- [ ] **Create > UI > Canvas / Text / Image / Button / Slider** in the hierarchy
+- [ ] Draw and drag rect transforms in the Editor window; anchor presets in the inspector
+
+## Architecture and code quality
+
+Agreed on October 19, 2026 after reviewing the engine and editor against the [Coding conventions](Coding-Conventions). The reasons are on [Architecture](Architecture#agreed-changes). Order: **A1 + A2** (tooling, CI) → **A3 + A4** (deletion queue, RAII, `Scope`) → **A5** (`SystemContext`) before physics; the rest when you touch the area.
+
+| ID | Item | Status |
+| --- | --- | --- |
+| A1 | Tooling: `.clang-format`, `.editorconfig`, `.gitattributes`; `/W4` for `Hydro` and `Oxygen` with vendored code excluded; warnings as errors once clean | Partly (Oct 19, 2026): the files, `/W4`, external include dirs and the `FatalWarnings` switch are in; the GCC `-Wall -Wextra` warnings are fixed. Left: an MSVC build at `/W4`, its remaining warnings, then `FatalWarnings = true` |
+| A2 | Tests and CI: doctest project, GitHub Actions build | Open |
+| A3 | RAII for the six wrappers with `Destroy()`, plus a per-frame deletion queue (`Renderer::SubmitResourceFree`) | Partly: `VulkanImage`, `VulkanRenderPass`, `VulkanShader` are RAII; no deletion queue |
+| A4 | `Scope` instead of `Ref` for owned GPU objects (17 members); users get `T&` | Open |
+| A5 | `SystemContext` + ordered stage list in `Scene` (Scripts → Physics → Transforms → Render submission); finishes E5 | Open |
+| A6 | Component registry (name, save/load, inspector draw); finishes E4's "one list" | Open |
+| A7 | No Vulkan in `Renderer/` headers; `RenderView` returns an `ImTextureID` | Open |
+| A8 | No asset paths in the engine: white texture made in code, engine resources folder or shader library (needed by RT1) | Open |
+| A9 | `LayerStack` owns `Scope<Layer>`; `VK_CHECK_RESULT` asserts ([#35](https://github.com/joelnl74/Hydro/issues/35)); typed dispatch + `Handled` ([#38](https://github.com/joelnl74/Hydro/issues/38), C2); `Entity` asserts (E6) | Open |
+| A10 | Naming: `m_PascalCase` members, PascalCase spec fields, misspelled names, `enum class` | Open |
+| A11 | Const and ownership in signatures; `"Hydro/..."` include paths | Partly (Oct 19, 2026): vendored headers (`entt.hpp`, `stb_image.h`, `tiny_obj_loader.h`) come through include directories instead of `vendor/` paths |
+| A12 | Remove global and static handles ([#50](https://github.com/joelnl74/Hydro/issues/50)); one memory path through VMA with persistently mapped dynamic buffers ([#34](https://github.com/joelnl74/Hydro/issues/34)) | Open |
+
+Done earlier: split `VulkanSwapChain` (PR #27); explicit frame loop with real delta time (`Time`); explicit startup and shutdown (`Init` / `Shutdown`, see [Subsystems](Subsystems)); the `.hyproj` project file with Render and Project Settings windows; `LayerController` → `LayerStack`.
+
+### Tasks
+
+**Tooling (A1)**
+- [x] `.clang-format` at the root (tabs, Allman, indented `namespace Hydro`, sorted includes, no column limit); `DisableFormat` in `Hydro/vendor` and `vendor`
+- [x] `.editorconfig`: CRLF, tabs, UTF-8; 2 spaces for YAML, `.hyscene`, `.hyprefab`, `.hyproj`
+- [x] `.gitattributes`: LF in git, CRLF on checkout, binaries marked
+- [x] premake: `warnings "Extra"` (`/W4`), vendored headers in `externalincludedirs` with `externalwarnings "Off"`, vendored sources and `imgui_impl_*` with warnings off
+- [x] `FatalWarnings` switch in the root `premake5.lua` (`fatalwarnings { "All" }`, `/WX`)
+- [x] Fix the GCC `-Wall -Wextra` warnings (`-Wreorder` in `VertexBufferElement`, unused locals and parameters, missing switch cases)
+- [ ] Run `git add --renormalize .` once and commit the line-ending normalisation on its own
+- [ ] Build Debug and Release in MSVC, fix the remaining `/W4` warnings (expect conversions, C4244/C4267)
+- [ ] Set `FatalWarnings = true`
+- [ ] Optional: `/permissive-`, then `clang-tidy` with a small check list (`modernize-use-override`, `readability-implicit-bool-conversion` off)
+
+**Tests and CI (A2)**
+- [ ] `HydroTests` console project (doctest, `vendor/doctest` submodule) linking `Hydro`; no window or Vulkan needed for the first tests
+- [ ] Tests: `UUID` uniqueness and YAML round trip; scene and prefab save → load round trip; `Scene::Copy` keeps UUIDs and copies `CopyableComponents`; `ScriptRegistry` add/find/create by name; `EditorSettingsSerializer` loads a file with missing keys
+- [ ] `.github/workflows/build.yml`: `windows-latest`, checkout with submodules, install the Vulkan SDK (a Vulkan SDK setup action), run premake `vs2022`, `msbuild` Debug, run `HydroTests`
+- [ ] Build badge in `README.md`; CI must pass before merging
+
+**RAII and deletion queue (A3, A4)**
+- [ ] `Renderer::SubmitResourceFree(std::function<void()>)`: one queue per frame in flight, flushed after that frame's fence wait and at `Shutdown`
+- [ ] Buffers: `VulkanVertexBuffer`, `VulkanIndexBuffer`, `VulkanUniformBuffer` get destructors that submit their frees; delete their copy operations; remove `Destroy()`
+- [ ] Pipeline and descriptors: `VulkanPipeline`, `VulkanDescriptorBuilder`; shader hot reload swaps pipelines without `Renderer::WaitIdle`
+- [ ] Textures: `VullkanTexture` → `VulkanTexture` on VMA with `ImageSpecification` + `TextureProperties` ([#34](https://github.com/joelnl74/Hydro/issues/34))
+- [ ] Owners hold these in `Scope<T>` (17 `Ref<Vulkan...>` members) and pass `T&` to users
+
+**Systems (A5) and components (A6)**
+- [ ] `SystemContext { DeltaTime, FixedDeltaTime, FrameIndex, IsPlaying }` in `Scene/`
+- [ ] Systems take `(Scene&, const SystemContext&)`; `Scene` runs a fixed stage list: Scripts → Physics → Transforms → Render submission
+- [ ] `OnUpdateRuntime` / `OnUpdateEditor` build the context and run the stages; update the frame-order table in [Scene, ECS and systems](Scene-and-ECS)
+- [ ] `ComponentRegistry`: per component a name, `Serialize` / `Deserialize`, `DrawInspector`, registered once
+- [ ] `EntitySerializer`, `Scene::Copy` and the inspector's draw and "Add Component" menu loop over the registry
+
+**Engine boundaries (A7, A8)**
+- [ ] `RenderView::GetImGuiTexture()` returns `ImTextureID`; `Renderer.h`, `Renderer2D.h`, `RenderView.h` stop including `vulkan.h` (forward-declare or move to `Platform/Vulkan`)
+- [ ] `Renderer2D` creates its 1×1 white texture in code
+- [ ] Engine shaders in an engine resources folder (copied next to the executable) or a `ShaderLibrary` keyed by name; no `assets/` paths in `Hydro`
+
+**Smaller fixes (A9)**
+- [ ] `LayerStack` stores `Scope<Layer>`; `PushLayer` takes ownership; no raw `new`/`delete` (21 today)
+- [ ] `VK_CHECK_RESULT` asserts in Debug ([#35](https://github.com/joelnl74/Hydro/issues/35))
+- [ ] `EventDispatcher::Dispatch<T>` and propagation stops on `Handled` ([#38](https://github.com/joelnl74/Hydro/issues/38))
+- [ ] `Entity::GetComponent` / `AddComponent` / `RemoveComponent` assert (E6)
+
+**Naming, const and includes (A10, A11)**
+- [ ] Members to `m_PascalCase`: `m_uniformBuffers`, `m_format`, `m_renderPass`, `m_commandBuffer`, `m_vmaAllocation`, `m_memory`, `m_layoutBinding`, `m_poolSizes`
+- [ ] Spec fields to PascalCase: `PipelineSpecification::shader`, `ShaderInformation::path` / `shaderStage` / `shaderType` (keep one of the stage/type pair)
+- [ ] Rename `VullkanTexture` → `VulkanTexture`, `HierachyWindow` → `HierarchyWindow`, `heigth` → `height`, `GetPipeLine` → `GetPipeline`
+- [ ] `typedef enum class` → `enum class` (`KeyCodes.h`, `Input.h`)
+- [ ] `VulkanDescriptorBuilder::BindBuffer` / `BindImage` take `const Ref<T>&` (or `T&` after A4)
+- [ ] `explicit` on single-argument constructors; `const` overloads of `Entity::GetComponent` / `HasComponent`
+- [ ] `"Hydro/..."` include paths instead of `"../Scene/..."`
+- [x] Vendored headers through include directories (`<entt.hpp>`, `<stb_image.h>`, `<tiny_obj_loader.h>`)

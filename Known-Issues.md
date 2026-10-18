@@ -23,12 +23,15 @@ Open bugs and gaps, from the [October 2026 code review](Code-Review-2026-10) and
 | Low | Oxygen demo galaxy | The 50k stars are created in the first scene, then the project's start scene replaces it, so the stars are gone and only the saved "Galaxy" entity remains. | Create the stars after the start scene loads (or from a script/system once they can be saved). |
 | Low | Play mode | The hierarchy selection is cleared on Play and Stop. | Re-select by UUID once `Scene::GetEntityByUUID` exists (S1). |
 | Low | `RenderView` | Its ImGui textures stay in ImGui's descriptor pool until ImGui shuts down (the vendored ImGui has no `RemoveTexture`), and a scene shown in two windows is submitted twice. | Upgrade ImGui; later, submit once and draw into several views. |
-| Low | Warnings | Unused locals in `WindowsWindow.cpp` / `VulkanPipeline.cpp`; `-Wreorder` in `VertexBufferElement` and `TransformComponent`. | Clean up. |
+| Low | Warnings | `/W4` is on since Oct 19, 2026 and the GCC `-Wall -Wextra` warnings are fixed, but MSVC hasn't built at `/W4` yet: expect conversion warnings (C4244/C4267) and warnings in files GCC couldn't check (`WindowsWindow.cpp`, `VulkanShader.cpp`, the ImGui layer). | Fix them, then set `FatalWarnings = true` (Roadmap A1). |
+| Low | Engine assets | `Renderer2D` loads `assets/shaders/vertex.vert` and `assets/textures/white.png` from the application's folder, so a game without those files can't start. | White texture in code; engine resources folder or shader library (Roadmap A8). |
+| Low | `LayerStack` | Owns layers through raw `new`/`delete`. | `Scope<Layer>` (Roadmap A9). |
 
 ## Recently fixed
 
 | Fixed in | Issue |
 | --- | --- |
+| Oct 19, 2026 | Compiler warnings: `-Wreorder` in `VertexBufferElement`, unused locals in `VulkanPipeline`, `VulkanUniformBuffer`, `VullkanTexture` and `VulkanAllocator::DumpStats` (now logged), unhandled enum values in `ShaderDataTypeToVulkanFormat` (integer and bool attributes now have formats); vendored headers come through include directories |
 | Oct 18, 2026 (found during the doc check) | `VulkanDescriptorBuilder`: the 32-slot texture array is sized in the pool and every slot is written; image infos live in a member vector; `Begin` uses `MAX_FRAMES_IN_FLIGHT` |
 | Oct 18, 2026 (found during the doc check) | `UUID` takes a `uint64_t`; the hierarchy passes names as `"%s"`; `Renderer3D`'s vertex layout matches `Vertex` and it no longer loads a mesh at startup |
 | Oct 18, 2026 | Native scripts weren't saved: `ScriptRegistry` names them, and scenes/prefabs store the names ([#43](https://github.com/joelnl74/Hydro/issues/43)) |

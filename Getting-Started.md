@@ -42,6 +42,12 @@ More in [Architecture](Architecture#the-editor-oxygen) and [Components](Componen
 
 Building the `Hydro` project first runs the `Premake` utility project, so added, removed or renamed source files are picked up on the next build. Running `scripts/Win-GenProjects.bat` by hand does the same.
 
+## Formatting and warnings
+
+- **Formatting.** `.clang-format` and `.editorconfig` at the root are picked up by Visual Studio. Turn on **Tools > Options > Text Editor > C/C++ > Code Style > Formatting > Enable ClangFormat support** and format the file you're editing with Ctrl+K, Ctrl+D. See [Coding conventions](Coding-Conventions#tooling).
+- **Warnings.** `Hydro` and `Oxygen` build at warning level 4; vendored code is excluded. Once a Debug build has no warnings, set `FatalWarnings = true` in the root `premake5.lua` so new warnings fail the build.
+- **Line endings.** `.gitattributes` stores text as LF and checks it out as CRLF. The first time after it was added, run `git add --renormalize .` and commit that on its own.
+
 ## Shaders
 
 The shaders are GLSL in `Oxygen/assets/shaders/`. The engine compiles them at runtime with shaderc (`shaderc_shared.dll` is copied next to `Oxygen.exe` after each build) and hot-reloads them when you save (**Render Settings > Shader hot reload**). Visual Studio also runs `glslc` on them during the build, so errors show up in the Error List. The old `compile.bat` isn't needed; it has a hard-coded SDK path (see [Known issues](Known-Issues)).
