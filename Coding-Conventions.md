@@ -11,6 +11,24 @@ These rules keep the engine consistent. The reasons behind them are on [Architec
   if (pixels == nullptr) { ... }
   ```
 
+- **Always braces.** Every `if`, `else`, `for`, `while` and `do` body is in `{ }`, even when it is one line (`else if` chains too). Braces go on their own lines (Allman). Only `case X: return Y;` lines in a `switch` may stay on one line. `.clang-format` adds missing braces (`InsertBraces`). Fix older code without braces when you edit it.
+
+  ```cpp
+  if (selected == false)
+  {
+      return;
+  }
+  else if (count > 0)
+  {
+      count--;
+  }
+
+  while (queue.empty() == false)
+  {
+      queue.pop();
+  }
+  ```
+
 - `Ref<T>` (shared) and `Scope<T>` (unique) from `Core/Base.h`, created with `CreateRef` / `CreateScope`.
 - Members `m_Name`, statics `s_Name`; types and methods in `PascalCase`. See [Naming](#naming).
 - **Everything in `namespace Hydro`.** No other namespaces, no nested namespaces, and no anonymous `namespace { }`. File-local helpers are `static` functions inside `Hydro`; related helpers go in a class with static functions. Only library specializations live elsewhere (`namespace std` for `std::hash<>`, `namespace YAML` for `YAML::convert<>`).
@@ -88,7 +106,7 @@ Planned: a doctest project and a GitHub Actions build that must pass (Roadmap A2
 - [ ] Components stay plain data
 - [ ] New engine services are subsystems: named by the [naming table](Subsystems#naming-subsystems), `Init`/`Shutdown` called from `Application` at mirrored positions, no work in constructor/destructor
 - [ ] GPU work is recorded in the frame's command buffer; per-frame resources exist per frame in flight
-- [ ] No `!` operators; forward-slash includes from `src` (no `../`); `#pragma once`
+- [ ] No `!` operators; every `if` / `else` / loop body in `{ }`; forward-slash includes from `src` (no `../`); `#pragma once`
 - [ ] Builds without new warnings at `/W4`; the changed files are formatted with `.clang-format`
 - [ ] Names follow [Naming](#naming); owned GPU objects are `Scope<T>`; one-argument constructors are `explicit`
 - [ ] Everything in `namespace Hydro`: no new namespaces, no nested or anonymous ones (helpers are `static`)
