@@ -1,6 +1,6 @@
 # Components
 
-Every engine component, what it's for, which systems use it, and how to write native scripts. For the rules behind them (components are data, behaviour lives in systems, frame order), see [Scene, ECS and systems](Scene-and-ECS). This page lives only in the wiki; it describes the code as of October 18, 2026.
+Every engine component, what it's for, which systems use it, and how to write native scripts. For the rules behind them (components are data, behaviour lives in systems, frame order), see [Scene, ECS and systems](Scene-and-ECS). This page lives only in the wiki; it describes the code as of October 20, 2026.
 
 Engine components live in `Hydro/src/Hydro/Scene/Components/Components.h`, except `NativeScriptComponent`, which is in `Scene/ScriptableEntity.h`.
 
@@ -11,7 +11,7 @@ Engine components live in `Hydro/src/Hydro/Scene/Components/Components.h`, excep
 | `TagComponent` | The entity's name | Yes | Yes | Name field at the top |
 | `IDComponent` | The entity's `UUID` | Yes | Yes (same UUID) | Shown read-only |
 | `TransformComponent` | Position, rotation, scale | Yes | Yes | Yes |
-| `SpriteRendererComponent` | A coloured quad | Yes | Yes | Yes |
+| `SpriteRendererComponent` | A coloured, optionally textured quad | Yes (texture as a file path) | Yes (shares the texture) | Yes: colour, texture (pick or drop), tiling |
 | `CameraComponent` | A camera the game can look through | Yes | Yes | Yes |
 | `NativeScriptComponent` | C++ scripts attached to the entity | Yes, by registered name | Bindings only (new instances) | Yes: list, remove, **Add Script** |
 
@@ -24,7 +24,7 @@ Engine components live in `Hydro/src/Hydro/Scene/Components/Components.h`, excep
 | Native scripts | `Scene::OnUpdateRuntime` (play mode only) | `NativeScriptComponent` | Whatever the scripts touch |
 | Engine systems | `Scene::OnUpdateEditor` (also called at runtime) | — | — (none yet; transform propagation goes here) |
 | Primary camera lookup | `Scene::GetPrimaryCameraEntity` | `CameraComponent` | — |
-| Sprite submission | `SceneRenderer::SubmitSprites` (from `RenderEditor` / `RenderRuntime`) | `TransformComponent` + `SpriteRendererComponent` | `Renderer2D` (quads) |
+| Sprite submission | `SceneRenderer::SubmitSprites` (from `RenderEditor` / `RenderRuntime`) | `TransformComponent` + `SpriteRendererComponent` | `Renderer2D` (textured quads) |
 | Game camera | `SceneRenderer::RenderRuntime` | `CameraComponent` + `TransformComponent` of the primary camera | `Renderer2D` (view-projection) |
 | Saving / loading | `EntitySerializer` | Every saved component | Every saved component |
 | Play copy | `Scene::Copy` | `CopyableComponents`, Tag, ID, script bindings | The runtime scene |
@@ -63,10 +63,16 @@ Engine components live in `Hydro/src/Hydro/Scene/Components/Components.h`, excep
 
 | Field | Default | Meaning |
 | --- | --- | --- |
-| `Color` | `1, 1, 1, 1` | RGBA, alpha-blended |
-| `TilingFactor` | `1` | Saved and editable, but **not used yet**: sprites have no texture |
+| `Color` | `1, 1, 1, 1` | RGBA, multiplies the texture; alpha-blended (alpha below 1 is see-through) |
+| `Texture` | `nullptr` | `Ref<Texture2D>`; null draws a plain coloured quad (the white texture). Sprites using the same file share one texture |
+| `TilingFactor` | `1` | How many times the texture repeats across the quad (the sampler wraps) |
 
 - Drawn as a 1×1 quad shaped by the entity's `TransformComponent`. Without one it isn't drawn (the inspector adds a transform when you add a sprite).
+- The image is stretched to the quad: set the transform's scale to the image's aspect ratio (the texture field's tooltip shows its size).
+- **Setting a texture.** In the inspector click the **Texture** field to pick a PNG/JPG/TGA/BMP, or drag an image from the **Project** window onto it; **X** clears it. In code: `sprite.Texture = Texture2D::LoadFromFile(path);` (returns `nullptr` and logs if the file can't be read).
+- **Saved** as `Texture: Textures/player.png`, relative to the project's asset folder (absolute if the file is outside it). Keep textures inside the asset folder so the project can move.
+- Any number of different textures per frame: one draw call takes 32 (one is the white texture), and the renderer starts another draw call when it needs more ("texture flushes" in Stats).
+- TODO(assets): `Texture` becomes an `AssetHandle` once the asset system exists ([Architecture](Architecture#planned-asset-system)); scenes saved now keep loading.
 - Drawn in registry order with no depth test and no sorting, so later sprites draw over earlier ones regardless of Z.
 
 ### CameraComponent
@@ -221,7 +227,8 @@ A script bound to the editor scene is created and run only in play copies. The b
 - No system scheduler: the order is fixed by hand (`OnUpdateRuntime` → `OnUpdateEditor` → application systems → render submission, E5).
 - One component list only for play mode (`CopyableComponents`). Saving (`EntitySerializer`) and the inspector still list components by hand (E4).
 - Raw registry entities (made with `registry.create()` instead of `CreateEntity`, like the galaxy stars) have no Tag or ID: they aren't listed, saved or copied on Play. The application copies its own if it needs to.
-- Sprites have no textures (so `TilingFactor` does nothing) and no draw order beyond registry order.
+- Sprites have no draw order beyond registry order.
+- Sprite textures are referenced by file path until the asset system: a texture whose file is missing when the scene loads is logged, the sprite draws untextured, and saving the scene drops the reference. Every texture is sampled linear + repeat (no nearest filtering for pixel art yet; it becomes an import setting).
 - Each window that shows the scene submits all its sprites again (two windows = twice the work).
 
 ## Adding a component

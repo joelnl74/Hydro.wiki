@@ -6,7 +6,7 @@ Open bugs and gaps, from the [October 2026 code review](Code-Review-2026-10) and
 
 | Priority | Where | Problem | Suggested fix |
 | --- | --- | --- | --- |
-| Medium | `VullkanTexture` | Each upload does 3 submits, each followed by `vkQueueWaitIdle`. Memory comes from raw `vkAllocateMemory` instead of VMA. It ignores `TextureProperties`. | One upload command buffer; VMA; take `ImageSpecification` + `TextureProperties`. |
+| Low | `VullkanTexture` | Only `Renderer3D`'s unreachable code uses it now (sprites use `Texture2D` on `VulkanImage`: VMA, one upload, `TextureProperties`). It still does 3 waiting submits per upload and raw `vkAllocateMemory`. | Delete it with `Renderer3D`'s dead code, or build `Renderer3D` on `Texture2D`. |
 | Medium | `VulkanCheckResult` | Logs failures but never asserts, so execution continues after a failed call. | Add `HY_CORE_ASSERT` and assert in Debug. |
 | Medium | Events | `Event::Handled` is never checked. `MouseButtonEvent` stores an `int`, and `KeyTypedEvent` stores a codepoint as a `KeyCode`. | Stop propagation on `Handled`; use proper types. |
 | Medium | Scene scripts | Adding or removing a `NativeScriptComponent`, binding another script to the same entity, or destroying an entity from inside a script's `OnCreate`/`OnUpdate` invalidates what the script system is iterating. | Queue structural changes and apply them after the script system. |
@@ -24,13 +24,15 @@ Open bugs and gaps, from the [October 2026 code review](Code-Review-2026-10) and
 | Low | Play mode | The hierarchy selection is cleared on Play and Stop. | Re-select by UUID once `Scene::GetEntityByUUID` exists (S1). |
 | Low | `RenderView` | Its ImGui textures stay in ImGui's descriptor pool until ImGui shuts down (the vendored ImGui has no `RemoveTexture`), and a scene shown in two windows is submitted twice. | Upgrade ImGui; later, submit once and draw into several views. |
 | Low | Warnings | `/W4` is on since Oct 19, 2026 and the GCC `-Wall -Wextra` warnings are fixed, but MSVC hasn't built at `/W4` yet: expect conversion warnings (C4244/C4267) and warnings in files GCC couldn't check (`WindowsWindow.cpp`, `VulkanShader.cpp`, the ImGui layer). | Fix them, then set `FatalWarnings = true` (Roadmap A1). |
-| Low | Engine assets | `Renderer2D` loads `assets/shaders/vertex.vert` and `assets/textures/white.png` from the application's folder, so a game without those files can't start. | White texture in code; engine resources folder or shader library (Roadmap A8). |
+| Low | Engine assets | `Renderer2D` loads `assets/shaders/vertex.vert` and `fragment.frag` from the application's folder, so a game without those files can't start (the white texture is made in code since Oct 20, 2026). | Engine resources folder or shader library (Roadmap A8). |
+| Medium | Sprite textures | Referenced by file path until the asset system: `EntitySerializer` loads textures and reads `Project`; a texture missing at load is dropped when the scene is saved again; sampling options (nearest for pixel art) aren't saved; loading is synchronous. | `AssetHandle` + asset registry + `AssetManager` (Roadmap AS1–AS5, steps on [Architecture](Architecture#planned-asset-system)). |
 | Low | `LayerStack` | Owns layers through raw `new`/`delete`. | `Scope<Layer>` (Roadmap A9). |
 
 ## Recently fixed
 
 | Fixed in | Issue |
 | --- | --- |
+| Oct 20, 2026 | Sprites had no textures: `SpriteRendererComponent::Texture` (`Ref<Texture2D>`), 32 texture slots per draw with a new draw call when they run out, textures kept alive until the GPU is done; `TilingFactor` works; the quad shader honours vertex alpha; images were going to be upside down (texture coordinates fixed); the white texture is made in code |
 | Oct 19, 2026 | Compiler warnings: `-Wreorder` in `VertexBufferElement`, unused locals in `VulkanPipeline`, `VulkanUniformBuffer`, `VullkanTexture` and `VulkanAllocator::DumpStats` (now logged), unhandled enum values in `ShaderDataTypeToVulkanFormat` (integer and bool attributes now have formats); vendored headers come through include directories |
 | Oct 18, 2026 (found during the doc check) | `VulkanDescriptorBuilder`: the 32-slot texture array is sized in the pool and every slot is written; image infos live in a member vector; `Begin` uses `MAX_FRAMES_IN_FLIGHT` |
 | Oct 18, 2026 (found during the doc check) | `UUID` takes a `uint64_t`; the hierarchy passes names as `"%s"`; `Renderer3D`'s vertex layout matches `Vertex` and it no longer loads a mesh at startup |

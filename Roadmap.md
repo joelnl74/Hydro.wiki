@@ -1,6 +1,6 @@
 # Roadmap
 
-Next steps for the scene, ECS, editor, rendering, core systems, runtime, assets, physics, audio and runtime UI, with status as of October 19, 2026. New work follows the [Coding conventions](Coding-Conventions).
+Next steps for the scene, ECS, editor, rendering, core systems, runtime, assets, physics, audio and runtime UI, with status as of October 20, 2026. New work follows the [Coding conventions](Coding-Conventions).
 
 ## Recommended next steps
 
@@ -12,11 +12,11 @@ Updated October 19, 2026, after the architecture and code-style review ([Archite
    - **`SystemContext` and stages (A5).** Before physics adds the first fixed-step system.
 2. **Safer entities (S1, E6).** `GetEntityByUUID`, `DuplicateEntity`, a private registry with `View<Ts...>()`, and `Entity` asserts. This unblocks keeping the selection across Play/Stop, duplicating in the editor, and scripts finding other entities.
 3. **Editor workflow (ED1–ED3).** Click-to-select in the Editor window (entity-ID attachment, R4), a transform gizmo (ImGuizmo: Hydro's premake already has a filter for `vendor/ImGuizmo`, add it as a submodule), Ctrl+D duplicate and focus-on-selection. The biggest day-to-day improvement for building scenes.
-4. **Textured sprites (R5, E4).** `VullkanTexture` through VMA with `ImageSpecification` + `TextureProperties` (Medium issue), a texture asset in `SpriteRendererComponent` (so `TilingFactor` means something), and sprite sort order.
+4. **Textured sprites (R5, E4).** Partly done (Oct 20, 2026): `Texture2D` on VMA with `ImageSpecification` + `TextureProperties`, `SpriteRendererComponent::Texture`, 32 texture slots per draw with texture flushes, `TilingFactor`. Left: sprite sort order; the texture reference becomes an asset handle with step 8.
 5. **Hierarchy (S3).** `RelationshipComponent`, world transforms with a dirty flag, a real tree in the Hierarchy window.
 6. **Scripts, next steps (E7).** A game module DLL with script reload, then script fields shown in the inspector and saved.
 7. **Runtime (RT1–RT4).** A `Runtime` application with no editor: it opens a project, loads its start scene, runs `OnUpdateRuntime` and draws the primary camera full screen. It needs a pass that draws a `RenderView` straight to the swapchain instead of through ImGui. This is the first build of a game you can hand to someone.
-8. **Assets (AS1–AS3).** An `AssetManager` with handles and an asset registry, so textures, fonts, sounds and scenes are referenced by ID instead of path. Textured sprites, fonts and audio all build on it.
+8. **Assets (AS1–AS5).** An `AssetManager` with handles and an asset registry, so textures, fonts, sounds and scenes are referenced by ID instead of path. Sprites already have textures (by path, marked `TODO(assets)`); fonts and audio build on it. The steps are on [Architecture](Architecture#planned-asset-system) and in the [Assets](#assets) tasks.
 9. **2D physics (P1–P5).** Box2D behind a `PhysicsEngine` + per-scene `PhysicsScene`, rigidbody and collider components, a fixed timestep, collision callbacks for scripts. Fits right after play mode, which already copies the scene.
 10. **Runtime UI (U1–U6).** FreeType text first (needed by everything else), then canvas + rect transforms, then widgets (button, slider, toggle, input field) and layout.
 11. **Audio (AU1–AU4).** An `AudioEngine` on miniaudio, sounds as assets, audio source/listener components.
@@ -26,10 +26,11 @@ Physics, UI text and audio are independent of each other once assets (8) exist; 
 
 Quick wins to slot in any time: delete the dead files (`DeltaTime.h`, `LayerController.*`, `VulkanRenderCommandBuffer`, `VulkanBuffer`, `Renderer3D`'s unreachable code), fix `BIT(x)`.
 
-## Recently added (October 18–19, 2026)
+## Recently added (October 18–20, 2026)
 
 | Area | What |
 | --- | --- |
+| Textured sprites (Oct 20) | `Texture2D` (`ImageSpecification` + `TextureProperties`, VMA, `LoadFromFile` shares by file), `SpriteRendererComponent::Texture` saved as a path, inspector texture field (pick or drop from the Project window), 32 texture slots per draw call with a new draw when they run out, texture stats; white texture made in code |
 | Cameras | `Camera` (clip space handled once: `*_ZO` depth, Y flip), `SceneCamera` + `CameraComponent` (saved, primary camera), `EditorCamera` (orbit, pan, zoom, 2D mode) |
 | Scene | `OnUpdateRuntime` / `OnUpdateEditor` / `OnViewportResize`, `GetPrimaryCameraEntity`, `Scene::Copy` with `CopyableComponents` |
 | Rendering | `RenderView` (several offscreen views per frame, each with its own camera), `Renderer2D::BeginScene(view, ...)` / `EndScene`, views instead of an owning group |
@@ -57,7 +58,7 @@ Quick wins to slot in any time: delete the dead files (`DeltaTime.h`, `LayerCont
 | E1 | Scripts as data: `ScriptableEntity` + `NativeScriptComponent` holding factories and heap instances | Done (PR #27) |
 | E2 | Upgrade EnTT (`all_of`/`any_of`, `view`, construction/destruction signals) | Open |
 | E3 | Views instead of owning groups (`SceneRenderer::RenderScene`) | Done (Oct 18, 2026): `SceneRenderer` submits sprites from a view |
-| E4 | Components: `CameraComponent`, textured sprites, `MeshComponent`, cached world matrix; one component type list for serialization, editor and scene copy | Partly: `CameraComponent`; `CopyableComponents` is the list `Scene::Copy` uses (Oct 18, 2026). Serialization and the editor don't use it yet; the component registry (A6) replaces it |
+| E4 | Components: `CameraComponent`, textured sprites, `MeshComponent`, cached world matrix; one component type list for serialization, editor and scene copy | Partly: `CameraComponent`; textured sprites (Oct 20, 2026; by path until AS3); `CopyableComponents` is the list `Scene::Copy` uses (Oct 18, 2026). Serialization and the editor don't use it yet; the component registry (A6) replaces it |
 | E5 | Ordered systems: scripts → physics → transform propagation → render submission | Partly: the order is documented in [Scene, ECS and systems](Scene-and-ECS); there's no scheduler yet. Next: `SystemContext` and a stage list (A5) |
 | E6 | Safe handles: `Entity` asserts the handle is valid and the component exists | Open |
 | E7 | User scripts: `ScriptRegistry` (save scripts by name, add them in the editor), then a game module DLL with script reload, then script fields in the inspector (see [Components](Components#where-scripts-go-next)) | Partly: `ScriptRegistry` done (Oct 18, 2026) |
@@ -71,7 +72,7 @@ Quick wins to slot in any time: delete the dead files (`DeltaTime.h`, `LayerCont
 | ED3 | Duplicate (Ctrl+D), focus on selection (F), keyboard shortcuts for Play / Stop | Open |
 | ED4 | Undo / redo (command stack for inspector edits, create/delete) | Open |
 | ED5 | Editor and Game windows, play controls, Console, typed inspector fields, script UI | Done (Oct 18, 2026) |
-| ED6 | Project window: thumbnails for textures, create/rename/delete assets | Partly: browse, open scenes, drag prefabs, delete |
+| ED6 | Project window: thumbnails for textures, create/rename/delete assets | Partly: browse, open scenes, drag prefabs and images (onto a sprite's texture), delete |
 | ED7 | Editor look and preferences: themes, fonts, play-mode tint, camera/console/startup/autosave settings | Done (Oct 19, 2026). Next: icon font for buttons and the hierarchy, recent-projects list, keyboard shortcut settings, runtime font rebuild (needs the ImGui upgrade) |
 
 ## Rendering
@@ -82,7 +83,7 @@ Quick wins to slot in any time: delete the dead files (`DeltaTime.h`, `LayerCont
 | R2 | One command buffer per frame: offscreen pass → swapchain pass with ImGui → present | Done (PR #27) |
 | R3 | Dynamic rendering and synchronization2 (Vulkan 1.3); depth attachment | Open (needs a decision on requiring Vulkan 1.3) |
 | R4 | Framebuffer abstraction with a spec and `Resize()`; entity-ID attachment for click-to-select | Partly: `RenderView` (spec, `SetSize`), several per frame (Oct 18, 2026). No entity-ID attachment |
-| R5 | Renderer2D: `BeginScene(camera)`, sprites, lines, circles, texture slots, alpha blending, stats | Partly: unlimited batching and stats (PR #26), alpha blending, clear colour and wireframe from `RendererSettings`, `BeginScene(view, camera)` / `EndScene` into `RenderView`s (Oct 18, 2026) |
+| R5 | Renderer2D: `BeginScene(camera)`, sprites, lines, circles, texture slots, alpha blending, stats | Partly: unlimited batching and stats (PR #26), alpha blending, clear colour and wireframe from `RendererSettings`, `BeginScene(view, camera)` / `EndScene` into `RenderView`s (Oct 18, 2026); texture slots with texture flushes, `DrawQuad(transform, texture, tiling, tint)` (Oct 20, 2026). Left: lines, circles, sort order |
 | R6 | Honour every `PipelineSpecification` field; pipeline cache; layouts from SPIR-V reflection; runtime shader compilation with shaderc | Partly: every field is applied, shaders compile at runtime with shaderc and hot reload. No pipeline cache or reflection yet |
 | R7 | Growing per-frame descriptor allocator; set 0 = per-frame data, set 1 = material | Open |
 | R8 | `SceneCamera` and `EditorCamera`; depth range and Y flip handled once, in the camera | Done (Oct 18, 2026): `Camera::Perspective`/`Orthographic` use `*_ZO` and flip Y; front face is counter-clockwise; the viewport image is no longer flipped in ImGui |
@@ -184,19 +185,24 @@ A third project next to `Hydro` and `Oxygen`: the game as players run it. It lin
 | --- | --- | --- |
 | AS1 | `AssetManager` subsystem (after `Renderer`): `AssetHandle` (UUID), load/unload, reference counting, per-type importers | Open |
 | AS2 | Asset registry file per project (handle → path, type, import settings), so moving a file keeps references | Open |
-| AS3 | Asset types: texture, font, sound, scene, prefab, shader; components reference assets by handle (sprite texture, text font, audio clip) | Open |
+| AS3 | Asset types: texture, font, sound, scene, prefab, shader; components reference assets by handle (sprite texture, text font, audio clip) | Open. Interim (Oct 20, 2026): `Texture2D` exists and sprites hold a `Ref<Texture2D>` saved as a path, marked `TODO(assets)` |
 | AS4 | Hot reload for every asset type through `FileWatcher` (shaders already reload) | Partly: shaders |
-| AS5 | Editor: Project window thumbnails, drag assets onto component fields, import settings in the inspector | Partly: drag prefabs and scenes |
+| AS5 | Editor: Project window thumbnails, drag assets onto component fields, import settings in the inspector | Partly: drag prefabs and scenes; drag images onto a sprite's texture field (by path) |
 
 ### Tasks
 
-- [ ] `AssetHandle` (UUID) and `AssetType` enum; `Asset` base with handle + type
-- [ ] `AssetManager` subsystem after `Renderer`: `Get<T>(handle)`, `Load`, `Unload`, reference counting, a cache
-- [ ] `AssetRegistry` file per project (`Assets/AssetRegistry.hyr`, YAML): handle → relative path, type, import settings; rebuilt by scanning the asset folder
-- [ ] Importers: texture (stb_image → `Texture2D` with `ImageSpecification` + `TextureProperties`), scene, prefab; later font and audio clip
-- [ ] Components store handles (`SpriteRendererComponent::Texture`), serialized as handles
-- [ ] Project window: show registered assets, drag a texture onto the sprite field in the inspector
-- [ ] Hot reload: `FileWatcher` per loaded file → re-import → components keep their handle
+Recommended order; the reasons and details are on [Architecture](Architecture#planned-asset-system). Code that references a texture today is marked `TODO(assets)` (search for it).
+
+- [x] `Texture2D` resource from `ImageSpecification` + `TextureProperties` on VMA; `Texture2D::LoadFromFile` (stb_image), shared by file while alive (Oct 20, 2026)
+- [x] Interim: `SpriteRendererComponent::Texture` is a `Ref<Texture2D>`, saved as a path relative to the asset folder; inspector field and drag from the Project window (Oct 20, 2026)
+- [ ] `AssetHandle` (`UUID`) and `AssetType` enum in `Asset/Asset.h`; `Asset` base with `GetType()`; `Texture2D` derives from it
+- [ ] `AssetRegistry` file per project (`Assets/AssetRegistry.hyr`, YAML): handle → relative path, type, import settings (texture: filter, wrap, sRGB); rebuilt by scanning the asset folder when the project opens, existing files keep their handle
+- [ ] `AssetManager` subsystem after `Renderer` (`Init`/`Shutdown` from `Application`; the application tells it which project opened): `GetAsset<T>(handle)` → `Ref<T>` (loaded on first use, cached), `ImportAsset(path)` → handle, `IsAssetHandleValid`; takes over `LoadFromFile`'s sharing. Update [Subsystems](Subsystems)
+- [ ] Importers: texture (stb_image → `Texture2D`), scene, prefab; later font and audio clip
+- [ ] `SpriteRendererComponent::Texture` becomes `AssetHandle`; `SceneRenderer` resolves it (null → white); `EntitySerializer` saves the handle, still reads old `Texture: <path>` keys (imports the file), and stops including `Project.h`
+- [ ] Project window: registered assets with thumbnails (ImGui texture per `Texture2D`), drag handles; texture import settings in the inspector (nearest filtering for pixel art)
+- [ ] Hot reload: `FileWatcher` per loaded file → re-import into the same handle; old images freed through the deletion queue (A3)
+- [ ] Later: async loading on the `JobScheduler` (C3) with a placeholder; asset pack for `Dist` (RT7)
 
 ## Physics (Box2D)
 
@@ -318,7 +324,7 @@ Agreed on October 19, 2026 after reviewing the engine and editor against the [Co
 | A5 | `SystemContext` + ordered stage list in `Scene` (Scripts → Physics → Transforms → Render submission); finishes E5 | Open |
 | A6 | Component registry (name, save/load, inspector draw); finishes E4's "one list" | Open |
 | A7 | No Vulkan in `Renderer/` headers; `RenderView` returns an `ImTextureID` | Open |
-| A8 | No asset paths in the engine: white texture made in code, engine resources folder or shader library (needed by RT1) | Open |
+| A8 | No asset paths in the engine: white texture made in code, engine resources folder or shader library (needed by RT1) | Partly (Oct 20, 2026): white texture made in code |
 | A9 | `LayerStack` owns `Scope<Layer>`; `VK_CHECK_RESULT` asserts ([#35](https://github.com/joelnl74/Hydro/issues/35)); typed dispatch + `Handled` ([#38](https://github.com/joelnl74/Hydro/issues/38), C2); `Entity` asserts (E6) | Open |
 | A10 | Naming: `m_PascalCase` members, PascalCase spec fields, misspelled names, `enum class` | Open |
 | A11 | Const and ownership in signatures; `"Hydro/..."` include paths | Partly (Oct 19, 2026): vendored headers (`entt.hpp`, `stb_image.h`, `tiny_obj_loader.h`) come through include directories instead of `vendor/` paths |
@@ -350,7 +356,7 @@ Done earlier: split `VulkanSwapChain` (PR #27); explicit frame loop with real de
 - [ ] `Renderer::SubmitResourceFree(std::function<void()>)`: one queue per frame in flight, flushed after that frame's fence wait and at `Shutdown`
 - [ ] Buffers: `VulkanVertexBuffer`, `VulkanIndexBuffer`, `VulkanUniformBuffer` get destructors that submit their frees; delete their copy operations; remove `Destroy()`
 - [ ] Pipeline and descriptors: `VulkanPipeline`, `VulkanDescriptorBuilder`; shader hot reload swaps pipelines without `Renderer::WaitIdle`
-- [ ] Textures: `VullkanTexture` → `VulkanTexture` on VMA with `ImageSpecification` + `TextureProperties` ([#34](https://github.com/joelnl74/Hydro/issues/34))
+- [ ] Textures: `VullkanTexture` → `VulkanTexture` on VMA with `ImageSpecification` + `TextureProperties` ([#34](https://github.com/joelnl74/Hydro/issues/34)). Partly (Oct 20, 2026): sprites use `Texture2D` on `VulkanImage` (VMA, RAII); `VullkanTexture` is left only in `Renderer3D`'s dead code
 - [ ] Owners hold these in `Scope<T>` (17 `Ref<Vulkan...>` members) and pass `T&` to users
 
 **Systems (A5) and components (A6)**
@@ -362,7 +368,7 @@ Done earlier: split `VulkanSwapChain` (PR #27); explicit frame loop with real de
 
 **Engine boundaries (A7, A8)**
 - [ ] `RenderView::GetImGuiTexture()` returns `ImTextureID`; `Renderer.h`, `Renderer2D.h`, `RenderView.h` stop including `vulkan.h` (forward-declare or move to `Platform/Vulkan`)
-- [ ] `Renderer2D` creates its 1×1 white texture in code
+- [x] `Renderer2D` creates its 1×1 white texture in code (Oct 20, 2026)
 - [ ] Engine shaders in an engine resources folder (copied next to the executable) or a `ShaderLibrary` keyed by name; no `assets/` paths in `Hydro`
 
 **Smaller fixes (A9)**
@@ -376,7 +382,7 @@ Done earlier: split `VulkanSwapChain` (PR #27); explicit frame loop with real de
 - [ ] Spec fields to PascalCase: `PipelineSpecification::shader`, `ShaderInformation::path` / `shaderStage` / `shaderType` (keep one of the stage/type pair)
 - [ ] Rename `VullkanTexture` → `VulkanTexture`, `HierachyWindow` → `HierarchyWindow`, `heigth` → `height`, `GetPipeLine` → `GetPipeline`
 - [ ] `typedef enum class` → `enum class` (`KeyCodes.h`, `Input.h`)
-- [ ] `VulkanDescriptorBuilder::BindBuffer` / `BindImage` take `const Ref<T>&` (or `T&` after A4)
+- [ ] `VulkanDescriptorBuilder::BindBuffer` / `BindImage` take `const Ref<T>&` (or `T&` after A4). Partly: `BindImage` (Oct 20, 2026)
 - [ ] `explicit` on single-argument constructors; `const` overloads of `Entity::GetComponent` / `HasComponent`
 - [ ] `"Hydro/..."` include paths instead of `"../Scene/..."`
 - [x] Vendored headers through include directories (`<entt.hpp>`, `<stb_image.h>`, `<tiny_obj_loader.h>`)
