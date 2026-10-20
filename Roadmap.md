@@ -4,11 +4,11 @@ Next steps for the scene, ECS, editor, rendering, core systems, runtime, assets,
 
 ## Recommended next steps
 
-Updated October 19, 2026, after the architecture and code-style review ([Architecture and code quality](#architecture-and-code-quality)). In order:
+Updated October 20, 2026, after the architecture and code-style review ([Architecture and code quality](#architecture-and-code-quality)). In order:
 
-1. **Build, validate and clean up warnings (A1).** Regenerate the projects, build Debug at `/W4` in MSVC and fix what it reports, then set `FatalWarnings = true`. Run with validation on: Play/Stop, resize the Editor and Game windows, toggle wireframe, hot-reload a shader. Make `VK_CHECK_RESULT` assert in Debug, so failures stop at the call.
+1. **Build, validate and clean up warnings (A1).** Regenerate the projects, build Debug at `/W4` in MSVC and fix what it reports, then set `FatalWarnings = true`. Run with validation on: Play/Stop, resize the Editor and Game windows, toggle wireframe, hot-reload a shader, change and remove sprite textures while playing. These now release GPU objects through the deletion queue instead of waiting for the GPU (A3), so validation is the real test of it. Make `VK_CHECK_RESULT` assert in Debug, so failures stop at the call.
    - **Tests and CI (A2).** A doctest project and a GitHub Actions Debug build, so every later refactor is checked.
-   - **Deletion queue, RAII and `Scope` (A3, A4).** Before more GPU objects are added: buffers, then pipeline/descriptors, then textures with VMA.
+   - ~~**Deletion queue, RAII and `Scope` (A3, A4).**~~ Done (Oct 20, 2026).
    - **`SystemContext` and stages (A5).** Before physics adds the first fixed-step system.
 2. **Safer entities (S1, E6).** `GetEntityByUUID`, `DuplicateEntity`, a private registry with `View<Ts...>()`, and `Entity` asserts. This unblocks keeping the selection across Play/Stop, duplicating in the editor, and scripts finding other entities.
 3. **Editor workflow (ED1–ED3).** Click-to-select in the Editor window (entity-ID attachment, R4), a transform gizmo (ImGuizmo: Hydro's premake already has a filter for `vendor/ImGuizmo`, add it as a submodule), Ctrl+D duplicate and focus-on-selection. The biggest day-to-day improvement for building scenes.
@@ -24,12 +24,13 @@ Updated October 19, 2026, after the architecture and code-style review ([Archite
 
 Physics, UI text and audio are independent of each other once assets (8) exist; pick the order by what the first game needs.
 
-Quick wins to slot in any time: delete the dead files (`DeltaTime.h`, `LayerController.*`, `VulkanRenderCommandBuffer`, `VulkanBuffer`, `Renderer3D`'s unreachable code), fix `BIT(x)`.
+Quick wins to slot in any time: delete the dead files (`DeltaTime.h`, `LayerController.*`, `ContentWindow.h`, and the emptied `VullkanTexture.*`, `VulkanBuffer.*`, `VulkanRenderCommandBuffer.*`), fix `BIT(x)`.
 
 ## Recently added (October 18–20, 2026)
 
 | Area | What |
 | --- | --- |
+| RAII and deletion queue (Oct 20) | `Renderer::SubmitResourceFree`: GPU objects free themselves after the frames in flight, so nothing waits for the GPU mid-frame (hot reload, wireframe toggle, view resize, dropping textures). Every Vulkan wrapper frees in its destructor; owners hold `Scope`s and hand out references. Dead `VullkanTexture`, `VulkanBuffer`, `VulkanRenderCommandBuffer` and `Renderer3D` code removed (A3, A4) |
 | Textured sprites (Oct 20) | `Texture2D` (`ImageSpecification` + `TextureProperties`, VMA, `LoadFromFile` shares by file), `SpriteRendererComponent::Texture` saved as a path, inspector texture field (pick or drop from the Project window), 32 texture slots per draw call with a new draw when they run out, texture stats; white texture made in code |
 | Cameras | `Camera` (clip space handled once: `*_ZO` depth, Y flip), `SceneCamera` + `CameraComponent` (saved, primary camera), `EditorCamera` (orbit, pan, zoom, 2D mode) |
 | Scene | `OnUpdateRuntime` / `OnUpdateEditor` / `OnViewportResize`, `GetPrimaryCameraEntity`, `Scene::Copy` with `CopyableComponents` |
@@ -313,14 +314,14 @@ In-game UI (not the editor's ImGui): screen-space canvases drawn after the scene
 
 ## Architecture and code quality
 
-Agreed on October 19, 2026 after reviewing the engine and editor against the [Coding conventions](Coding-Conventions). The reasons are on [Architecture](Architecture#agreed-changes). Order: **A1 + A2** (tooling, CI) → **A3 + A4** (deletion queue, RAII, `Scope`) → **A5** (`SystemContext`) before physics; the rest when you touch the area.
+Agreed on October 19, 2026 after reviewing the engine and editor against the [Coding conventions](Coding-Conventions). The reasons are on [Architecture](Architecture#agreed-changes). Order: **A1 + A2** (tooling, CI) → **A3 + A4** (deletion queue, RAII, `Scope`; done Oct 20, 2026) → **A5** (`SystemContext`) before physics; the rest when you touch the area.
 
 | ID | Item | Status |
 | --- | --- | --- |
 | A1 | Tooling: `.clang-format`, `.editorconfig`, `.gitattributes`; `/W4` for `Hydro` and `Oxygen` with vendored code excluded; warnings as errors once clean | Partly (Oct 19, 2026): the files, `/W4`, external include dirs and the `FatalWarnings` switch are in; the GCC `-Wall -Wextra` warnings are fixed. Left: an MSVC build at `/W4`, its remaining warnings, then `FatalWarnings = true` |
 | A2 | Tests and CI: doctest project, GitHub Actions build | Open |
-| A3 | RAII for the six wrappers with `Destroy()`, plus a per-frame deletion queue (`Renderer::SubmitResourceFree`) | Partly: `VulkanImage`, `VulkanRenderPass`, `VulkanShader` are RAII; no deletion queue |
-| A4 | `Scope` instead of `Ref` for owned GPU objects (17 members); users get `T&` | Open |
+| A3 | RAII for the six wrappers with `Destroy()`, plus a per-frame deletion queue (`Renderer::SubmitResourceFree`) | Done (Oct 20, 2026): every Vulkan resource frees itself through the queue; no `Destroy()` and no mid-frame `Renderer::WaitIdle` left |
+| A4 | `Scope` instead of `Ref` for owned GPU objects (17 members); users get `T&` | Done (Oct 20, 2026): no `Ref<Vulkan...>` members left; `Renderer::GetRendererContext()`, `GetVulkanDevice()`, `GetPhysicalDevice()` and `GetVulkanSwapChain()` return references |
 | A5 | `SystemContext` + ordered stage list in `Scene` (Scripts → Physics → Transforms → Render submission); finishes E5 | Open |
 | A6 | Component registry (name, save/load, inspector draw); finishes E4's "one list" | Open |
 | A7 | No Vulkan in `Renderer/` headers; `RenderView` returns an `ImTextureID` | Open |
@@ -328,7 +329,7 @@ Agreed on October 19, 2026 after reviewing the engine and editor against the [Co
 | A9 | `LayerStack` owns `Scope<Layer>`; `VK_CHECK_RESULT` asserts ([#35](https://github.com/joelnl74/Hydro/issues/35)); typed dispatch + `Handled` ([#38](https://github.com/joelnl74/Hydro/issues/38), C2); `Entity` asserts (E6) | Open |
 | A10 | Naming: `m_PascalCase` members, PascalCase spec fields, misspelled names, `enum class` | Open |
 | A11 | Const and ownership in signatures; `"Hydro/..."` include paths | Partly (Oct 19, 2026): vendored headers (`entt.hpp`, `stb_image.h`, `tiny_obj_loader.h`) come through include directories instead of `vendor/` paths |
-| A12 | Remove global and static handles ([#50](https://github.com/joelnl74/Hydro/issues/50)); one memory path through VMA with persistently mapped dynamic buffers ([#34](https://github.com/joelnl74/Hydro/issues/34)) | Open |
+| A12 | Remove global and static handles ([#50](https://github.com/joelnl74/Hydro/issues/50)); one memory path through VMA with persistently mapped dynamic buffers ([#34](https://github.com/joelnl74/Hydro/issues/34)) | Partly (Oct 20, 2026): every engine buffer and image is allocated through VMA (the raw `vkAllocateMemory` path went with `VullkanTexture`). Left: static instance/device handles, persistent mapping |
 
 Done earlier: split `VulkanSwapChain` (PR #27); explicit frame loop with real delta time (`Time`); explicit startup and shutdown (`Init` / `Shutdown`, see [Subsystems](Subsystems)); the `.hyproj` project file with Render and Project Settings windows; `LayerController` → `LayerStack`.
 
@@ -353,11 +354,11 @@ Done earlier: split `VulkanSwapChain` (PR #27); explicit frame loop with real de
 - [ ] Build badge in `README.md`; CI must pass before merging
 
 **RAII and deletion queue (A3, A4)**
-- [ ] `Renderer::SubmitResourceFree(std::function<void()>)`: one queue per frame in flight, flushed after that frame's fence wait and at `Shutdown`
-- [ ] Buffers: `VulkanVertexBuffer`, `VulkanIndexBuffer`, `VulkanUniformBuffer` get destructors that submit their frees; delete their copy operations; remove `Destroy()`
-- [ ] Pipeline and descriptors: `VulkanPipeline`, `VulkanDescriptorBuilder`; shader hot reload swaps pipelines without `Renderer::WaitIdle`
-- [ ] Textures: `VullkanTexture` → `VulkanTexture` on VMA with `ImageSpecification` + `TextureProperties` ([#34](https://github.com/joelnl74/Hydro/issues/34)). Partly (Oct 20, 2026): sprites use `Texture2D` on `VulkanImage` (VMA, RAII); `VullkanTexture` is left only in `Renderer3D`'s dead code
-- [ ] Owners hold these in `Scope<T>` (17 `Ref<Vulkan...>` members) and pass `T&` to users
+- [x] `Renderer::SubmitResourceFree(std::function<void()>)`: frees tagged with the frame number, run after the fence wait `MAX_FRAMES_IN_FLIGHT` frames later, after a swapchain rebuild and at `Shutdown` (Oct 20, 2026)
+- [x] Buffers: `VulkanVertexBuffer`, `VulkanIndexBuffer`, `VulkanUniformBuffer` get destructors that submit their frees; delete their copy operations; remove `Destroy()` (Oct 20, 2026)
+- [x] Pipeline and descriptors: `VulkanPipeline`, `VulkanDescriptorBuilder`; shader hot reload swaps pipelines without `Renderer::WaitIdle` (Oct 20, 2026). `VulkanImage` and `VulkanRenderPass` free through the queue too, so `RenderView` resizes don't wait either
+- [x] Textures: sprites use `Texture2D` on `VulkanImage` (VMA, `ImageSpecification` + `TextureProperties`, RAII); `VullkanTexture` and `Renderer3D`'s dead code that used it are gone ([#34](https://github.com/joelnl74/Hydro/issues/34)) (Oct 20, 2026)
+- [x] Owners hold these in `Scope<T>` (17 `Ref<Vulkan...>` members) and pass `T&` to users (Oct 20, 2026)
 
 **Systems (A5) and components (A6)**
 - [ ] `SystemContext { DeltaTime, FixedDeltaTime, FrameIndex, IsPlaying }` in `Scene/`
@@ -378,11 +379,11 @@ Done earlier: split `VulkanSwapChain` (PR #27); explicit frame loop with real de
 - [ ] `Entity::GetComponent` / `AddComponent` / `RemoveComponent` assert (E6)
 
 **Naming, const and includes (A10, A11)**
-- [ ] Members to `m_PascalCase`: `m_uniformBuffers`, `m_format`, `m_renderPass`, `m_commandBuffer`, `m_vmaAllocation`, `m_memory`, `m_layoutBinding`, `m_poolSizes`
-- [ ] Spec fields to PascalCase: `PipelineSpecification::shader`, `ShaderInformation::path` / `shaderStage` / `shaderType` (keep one of the stage/type pair)
-- [ ] Rename `VullkanTexture` → `VulkanTexture`, `HierachyWindow` → `HierarchyWindow`, `heigth` → `height`, `GetPipeLine` → `GetPipeline`
+- [ ] Members to `m_PascalCase`: `m_format`, `m_renderPass`, `m_commandBuffer`, `m_layoutBinding`, `m_poolSizes`. Partly: `m_UniformBuffers`, `m_VmaAllocations`, `m_Memory` (Oct 20, 2026)
+- [ ] Spec fields to PascalCase: `ShaderInformation::path` / `shaderStage` / `shaderType` (keep one of the stage/type pair). Partly: `PipelineSpecification::Shader` (Oct 20, 2026)
+- [ ] Rename `HierachyWindow` → `HierarchyWindow`, `heigth` → `height`, `GetPipeLine` → `GetPipeline` (`VullkanTexture` was deleted instead)
 - [ ] `typedef enum class` → `enum class` (`KeyCodes.h`, `Input.h`)
-- [ ] `VulkanDescriptorBuilder::BindBuffer` / `BindImage` take `const Ref<T>&` (or `T&` after A4). Partly: `BindImage` (Oct 20, 2026)
+- [x] `VulkanDescriptorBuilder::BindBuffer` / `BindImage` take `const Ref<T>&` (or `T&` after A4): `BindBuffer(const VulkanUniformBuffer&)`, `BindImage` takes the view and sampler (Oct 20, 2026)
 - [ ] `explicit` on single-argument constructors; `const` overloads of `Entity::GetComponent` / `HasComponent`
 - [ ] `"Hydro/..."` include paths instead of `"../Scene/..."`
 - [x] Vendored headers through include directories (`<entt.hpp>`, `<stb_image.h>`, `<tiny_obj_loader.h>`)

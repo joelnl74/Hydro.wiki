@@ -59,10 +59,10 @@ These rules keep the engine consistent. The reasons behind them are on [Architec
 | --- | --- | --- |
 | Members | `m_PascalCase` | `m_renderPass`, `m_format` |
 | Statics | `s_PascalCase` | `s_instance` |
-| Spec and plain-struct fields | `PascalCase` | `PipelineSpecification::shader`, `ShaderInformation::path` |
+| Spec and plain-struct fields | `PascalCase` | `ShaderInformation::path` |
 | Enums | `enum class KeyCode : uint16_t` | `typedef enum class KeyCode : uint16_t { } Key;` |
 | Lifecycle | `Init` / `Shutdown`; engine-called hooks start with `On` | `Create`, `ShutDown`, `Destroy` |
-| Spelling | Check names before you commit | `VullkanTexture`, `HierachyWindow`, `heigth`, `GetPipeLine` (being renamed, Roadmap A10) |
+| Spelling | Check names before you commit | `HierachyWindow`, `heigth`, `GetPipeLine` (being renamed, Roadmap A10) |
 
 ## Signatures and ownership
 
@@ -87,7 +87,7 @@ Planned: a doctest project and a GitHub Actions build that must pass (Roadmap A2
 
 | Area | Rule |
 | --- | --- |
-| Resources | Create from a `Specification` (what it is) and optional `Properties` (how it's used). The object owns its handles, frees them in its destructor and is non-copyable. Its owner holds it in a `Scope<T>`. Freeing while frames are in flight goes through the per-frame deletion queue once it exists (Roadmap A3). |
+| Resources | Create from a `Specification` (what it is) and optional `Properties` (how it's used). The object owns its handles, frees them in its destructor and is non-copyable. Its owner holds it in a `Scope<T>`. The destructor hands its handles to the deletion queue (`Renderer::SubmitResourceFree`), so a resource can be released at any point in a frame; never call `Renderer::WaitIdle()` to release something. See [Resource creation](Resource-Creation#ownership). |
 | Engine specs | No Vulkan types in specs under `Renderer/`; convert engine enums to Vulkan in one place. |
 | Components | Plain data with defaults. No virtual functions, no update logic, no pointers to other components or entities. |
 | Behaviour | Systems: functions over `registry.view<...>()`, run in a fixed order. Use scripts (`ScriptableEntity`) only for one-off, per-entity behaviour. |

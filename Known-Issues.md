@@ -6,7 +6,6 @@ Open bugs and gaps, from the [October 2026 code review](Code-Review-2026-10) and
 
 | Priority | Where | Problem | Suggested fix |
 | --- | --- | --- | --- |
-| Low | `VullkanTexture` | Only `Renderer3D`'s unreachable code uses it now (sprites use `Texture2D` on `VulkanImage`: VMA, one upload, `TextureProperties`). It still does 3 waiting submits per upload and raw `vkAllocateMemory`. | Delete it with `Renderer3D`'s dead code, or build `Renderer3D` on `Texture2D`. |
 | Medium | `VulkanCheckResult` | Logs failures but never asserts, so execution continues after a failed call. | Add `HY_CORE_ASSERT` and assert in Debug. |
 | Medium | Events | `Event::Handled` is never checked. `MouseButtonEvent` stores an `int`, and `KeyTypedEvent` stores a codepoint as a `KeyCode`. | Stop propagation on `Handled`; use proper types. |
 | Medium | Scene scripts | Adding or removing a `NativeScriptComponent`, binding another script to the same entity, or destroying an entity from inside a script's `OnCreate`/`OnUpdate` invalidates what the script system is iterating. | Queue structural changes and apply them after the script system. |
@@ -14,12 +13,10 @@ Open bugs and gaps, from the [October 2026 code review](Code-Review-2026-10) and
 | Low | `Base.h` | `BIT(x)` has no parentheses around `x`. | `(1u << (x))`. |
 | Low | Vendored EnTT / VMA | Old APIs (`registry.has`, `each`, `VmaStats`). | Pin versions and plan the upgrade. |
 | Low | `compile.bat` | Hard-coded Vulkan SDK path. | Use `%VULKAN_SDK%`, or compile at runtime with shaderc. |
-| Low | `VulkanRenderCommandBuffer`, `VulkanBuffer` | Unused since PR #27. | Delete them. |
 | Low | `VulkanSwapChain` | The present render pass isn't rebuilt if the surface format changes on recreate (rare, e.g. toggling HDR). | Compare formats in `Recreate`. |
 | Low | `VulkanRendererContext` | `VkInstance` and the device are `static` members. | Pass the context explicitly. |
-| Low | `Core/DeltaTime.h`, `Core/LayerController.h/.cpp` | `DeltaTime.h` is unused since the `Time` subsystem; `LayerController` files are forwarding stubs left by the rename to `LayerStack`. | Delete them. |
+| Low | Dead files | `Core/DeltaTime.h` is unused since the `Time` subsystem; `Core/LayerController.h/.cpp` are forwarding stubs left by the rename to `LayerStack`; `Oxygen/src/EditorWindows/ContentWindow.h` is empty. `Platform/Vulkan/VullkanTexture.*`, `VulkanBuffer.*` and `VulkanRenderCommandBuffer.*` were emptied on Oct 20, 2026 (their code is gone) but the files still need deleting. | Delete them and regenerate the projects (`scripts/Win-GenProjects.bat`). |
 | Low | `VulkanDevice`, `VulkanSwapChain` | Set up in the constructor (+ `Create`) instead of `Init`, unlike the other renderer parts. | Move to `Init` / `Shutdown` (see [Subsystems](Subsystems#known-gaps)). |
-| Low | `Renderer3D` | A stub: `Init` returns at once, and the unreachable code after it still loads `viking_room.png` and builds a pipeline for the swapchain pass. `Begin` would crash (no data) if called. | Replace with the 3D path (Roadmap R9); until then remove the dead code. |
 | Low | Oxygen demo galaxy | The 50k stars are created in the first scene, then the project's start scene replaces it, so the stars are gone and only the saved "Galaxy" entity remains. | Create the stars after the start scene loads (or from a script/system once they can be saved). |
 | Low | Play mode | The hierarchy selection is cleared on Play and Stop. | Re-select by UUID once `Scene::GetEntityByUUID` exists (S1). |
 | Low | `RenderView` | Its ImGui textures stay in ImGui's descriptor pool until ImGui shuts down (the vendored ImGui has no `RemoveTexture`), and a scene shown in two windows is submitted twice. | Upgrade ImGui; later, submit once and draw into several views. |
@@ -27,11 +24,13 @@ Open bugs and gaps, from the [October 2026 code review](Code-Review-2026-10) and
 | Low | Engine assets | `Renderer2D` loads `assets/shaders/vertex.vert` and `fragment.frag` from the application's folder, so a game without those files can't start (the white texture is made in code since Oct 20, 2026). | Engine resources folder or shader library (Roadmap A8). |
 | Medium | Sprite textures | Referenced by file path until the asset system: `EntitySerializer` loads textures and reads `Project`; a texture missing at load is dropped when the scene is saved again; sampling options (nearest for pixel art) aren't saved; loading is synchronous. | `AssetHandle` + asset registry + `AssetManager` (Roadmap AS1–AS5, steps on [Architecture](Architecture#planned-asset-system)). |
 | Low | `LayerStack` | Owns layers through raw `new`/`delete`. | `Scope<Layer>` (Roadmap A9). |
+| Low | ImGui platform windows | The deletion queue only waits on the main frame's fence. Windows dragged outside the main window are submitted separately by ImGui, so after a `RenderView` resize such a window's previous submission could in theory still sample the old image. Not seen in practice. | Render platform windows through `Renderer` (with the ImGui upgrade). |
 
 ## Recently fixed
 
 | Fixed in | Issue |
 | --- | --- |
+| Oct 20, 2026 | RAII and deletion queue (Roadmap A3, A4): `Renderer::SubmitResourceFree` frees GPU objects after the frames in flight; `VulkanVertexBuffer`, `VulkanIndexBuffer`, `VulkanUniformBuffer`, `VulkanDescriptorBuilder` and `VulkanPipeline` free themselves in their destructor (no more `Destroy()`); `VulkanImage` and `VulkanRenderPass` free through the queue; no `Ref<Vulkan...>` members left. Shader hot reload, the wireframe toggle and `RenderView` resizes no longer call `Renderer::WaitIdle` mid-frame. `Renderer2D`'s `TexturesInFlight` is gone (the queue keeps images alive). Dead code removed: `VullkanTexture`, `VulkanBuffer`, `VulkanRenderCommandBuffer`, `Renderer3D`'s unreachable code |
 | Oct 20, 2026 | Sprites had no textures: `SpriteRendererComponent::Texture` (`Ref<Texture2D>`), 32 texture slots per draw with a new draw call when they run out, textures kept alive until the GPU is done; `TilingFactor` works; the quad shader honours vertex alpha; images were going to be upside down (texture coordinates fixed); the white texture is made in code |
 | Oct 19, 2026 | Compiler warnings: `-Wreorder` in `VertexBufferElement`, unused locals in `VulkanPipeline`, `VulkanUniformBuffer`, `VullkanTexture` and `VulkanAllocator::DumpStats` (now logged), unhandled enum values in `ShaderDataTypeToVulkanFormat` (integer and bool attributes now have formats); vendored headers come through include directories |
 | Oct 18, 2026 (found during the doc check) | `VulkanDescriptorBuilder`: the 32-slot texture array is sized in the pool and every slot is written; image infos live in a member vector; `Begin` uses `MAX_FRAMES_IN_FLIGHT` |
