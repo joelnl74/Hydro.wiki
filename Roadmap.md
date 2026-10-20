@@ -1,35 +1,74 @@
 # Roadmap
 
-Next steps for the scene, ECS, editor, rendering, core systems, runtime, assets, physics, audio and runtime UI, with status as of October 20, 2026. New work follows the [Coding conventions](Coding-Conventions).
+Next steps for the scene, ECS, editor, rendering, 2D, animation, core systems, runtime, assets, physics, audio and runtime UI, with status as of October 20, 2026. New work follows the [Coding conventions](Coding-Conventions).
 
 ## Recommended next steps
 
-Updated October 20, 2026, after the architecture and code-style review ([Architecture and code quality](#architecture-and-code-quality)). In order:
+Updated October 20, 2026, now that RAII and the deletion queue (A3, A4) are in. Every GPU object frees itself and nothing waits for the GPU mid-frame, so render targets, pipelines and descriptor sets can be replaced freely. That makes this the cheapest time to rework the render pipeline (R3, RA1–RA4) before 3D, 2D lighting and post-processing are built on it.
 
-1. **Build, validate and clean up warnings (A1).** Regenerate the projects, build Debug at `/W4` in MSVC and fix what it reports, then set `FatalWarnings = true`. Run with validation on: Play/Stop, resize the Editor and Game windows, toggle wireframe, hot-reload a shader, change and remove sprite textures while playing. These now release GPU objects through the deletion queue instead of waiting for the GPU (A3), so validation is the real test of it. Make `VK_CHECK_RESULT` assert in Debug, so failures stop at the call.
-   - **Tests and CI (A2).** A doctest project and a GitHub Actions Debug build, so every later refactor is checked.
-   - ~~**Deletion queue, RAII and `Scope` (A3, A4).**~~ Done (Oct 20, 2026).
-   - **`SystemContext` and stages (A5).** Before physics adds the first fixed-step system.
-2. **Safer entities (S1, E6).** `GetEntityByUUID`, `DuplicateEntity`, a private registry with `View<Ts...>()`, and `Entity` asserts. This unblocks keeping the selection across Play/Stop, duplicating in the editor, and scripts finding other entities.
-3. **Editor workflow (ED1–ED3).** Click-to-select in the Editor window (entity-ID attachment, R4), a transform gizmo (ImGuizmo: Hydro's premake already has a filter for `vendor/ImGuizmo`, add it as a submodule), Ctrl+D duplicate and focus-on-selection. The biggest day-to-day improvement for building scenes.
-4. **Textured sprites (R5, E4).** Partly done (Oct 20, 2026): `Texture2D` on VMA with `ImageSpecification` + `TextureProperties`, `SpriteRendererComponent::Texture`, 32 texture slots per draw with texture flushes, `TilingFactor`. Left: sprite sort order; the texture reference becomes an asset handle with step 8.
-5. **Hierarchy (S3).** `RelationshipComponent`, world transforms with a dirty flag, a real tree in the Hierarchy window.
-6. **Scripts, next steps (E7).** A game module DLL with script reload, then script fields shown in the inspector and saved.
-7. **Runtime (RT1–RT4).** A `Runtime` application with no editor: it opens a project, loads its start scene, runs `OnUpdateRuntime` and draws the primary camera full screen. It needs a pass that draws a `RenderView` straight to the swapchain instead of through ImGui. This is the first build of a game you can hand to someone.
-8. **Assets (AS1–AS5).** An `AssetManager` with handles and an asset registry, so textures, fonts, sounds and scenes are referenced by ID instead of path. Sprites already have textures (by path, marked `TODO(assets)`); fonts and audio build on it. The steps are on [Architecture](Architecture#planned-asset-system) and in the [Assets](#assets) tasks.
-9. **2D physics (P1–P5).** Box2D behind a `PhysicsEngine` + per-scene `PhysicsScene`, rigidbody and collider components, a fixed timestep, collision callbacks for scripts. Fits right after play mode, which already copies the scene.
-10. **Runtime UI (U1–U6).** FreeType text first (needed by everything else), then canvas + rect transforms, then widgets (button, slider, toggle, input field) and layout.
-11. **Audio (AU1–AU4).** An `AudioEngine` on miniaudio, sounds as assets, audio source/listener components.
-12. **Rendering foundation (R3, R7), then 3D (R9).** Decide on Vulkan 1.3 (dynamic rendering, synchronization2), add depth, a growing descriptor allocator, then meshes.
+### Now: unblocked
 
-Physics, UI text and audio are independent of each other once assets (8) exist; pick the order by what the first game needs.
+1. **Build, validate and clean up warnings (A1).** Regenerate the projects, build Debug at `/W4` in MSVC, fix the warnings, then set `FatalWarnings = true`. Run with validation on: Play/Stop, resize the Editor and Game windows, toggle wireframe, hot-reload a shader, change and remove sprite textures while playing. These release GPU objects through the deletion queue now (A3), so validation is the real test of it. Make `VK_CHECK_RESULT` assert in Debug ([#35](https://github.com/joelnl74/Hydro/issues/35)).
+2. **Tests and CI (A2).** A doctest project and a GitHub Actions Debug build, so the renderer and asset refactors below are checked.
+3. **Quick wins.** Delete the dead files (`DeltaTime.h`, `LayerController.*`, `ContentWindow.h`, and the emptied `VullkanTexture.*`, `VulkanBuffer.*`, `VulkanRenderCommandBuffer.*`), fix `BIT(x)`, `LayerStack` owns `Scope<Layer>` (A9).
+4. **Render pipeline foundation (R3, RA1–RA3).** Decide on Vulkan 1.3 (dynamic rendering + synchronization2; every desktop GPU with a driver from 2022 or later has it, check on [gpuinfo.org](https://vulkan.gpuinfo.org)). Then:
+   - Dynamic rendering replaces `VkRenderPass`/`VkFramebuffer` in `VulkanRenderPass`, `VulkanSwapChain` and `VulkanPipeline`, and removes `Renderer2D`'s 1×1 compatibility render pass.
+   - A `RenderTarget` with a spec (colour attachments, depth, entity ID; RA1). Depth is needed for 3D, the entity-ID attachment for click-to-select (ED1).
+   - Descriptor layout cache and a growing per-frame allocator (RA3, R7), with set 0 = frame/camera, 1 = material, 2 = object.
+5. **Safer entities (S1, E6).** `GetEntityByUUID`, `DuplicateEntity`, a private registry with `View<Ts...>()`, `Entity` asserts. This unblocks keeping the selection across Play/Stop, duplicating, and scripts finding entities.
+6. **Editor workflow (ED1–ED3).** Transform gizmo (ImGuizmo; premake already has a filter for `vendor/ImGuizmo`), Ctrl+D, focus on selection: these can start now. Click-to-select needs the entity-ID attachment from step 4.
 
-Quick wins to slot in any time: delete the dead files (`DeltaTime.h`, `LayerController.*`, `ContentWindow.h`, and the emptied `VullkanTexture.*`, `VulkanBuffer.*`, `VulkanRenderCommandBuffer.*`), fix `BIT(x)`.
+### Next: builds on the above
+
+7. **Asset system (AS1–AS5).** `AssetHandle`, registry and `AssetManager`. This unblocks most of what follows: texture import settings (D5), sprite sheets and atlases (D3), materials (R11), meshes (AS6, R9), fonts (U1) and audio clips (AU2). Steps on [Architecture](Architecture#planned-asset-system).
+8. **2D shapes and debug lines (D2, R5).** Lines, circles and rect outlines in `Renderer2D`. Physics debug draw, the editor grid and gizmo outlines all use them.
+9. **`SystemContext` and stages (A5), then 2D physics (P1–P7).** Box2D behind `PhysicsEngine` + `PhysicsScene`, with a fixed timestep.
+10. **Sprite sheets, then 2D animation (D3, D4, D6, D7).** Sub-rect sprites from a sheet, a sprite editor window, a `SpriteAnimation` asset, then an animator state machine that 3D reuses later (AN5).
+11. **Runtime and builds (RT1–RT2, RT6, RT8).** A `Runtime` executable that presents a `RenderView` without ImGui, **File > Build**, then a cooked asset format so the runtime doesn't parse PNG/FBX/YAML.
+12. **Hierarchy (S3) and scripts (E7).** `RelationshipComponent` with world transforms; a game module DLL with reload and script fields in the inspector.
+
+### Later: 3D and the bigger systems
+
+13. **3D, in this order.** Mesh import from glTF (AS6) → `MeshComponent`, depth and an unlit shader (R9) → materials (R11) → the main directional light (R13) → PBR (R12) → point and spot lights (R13) → HDR target and tonemapping (R16) → cube maps, skybox and IBL (R15) → shadows (R14). Add the frame graph (RA6) before shadows and post-processing, since they are the first passes that read each other's output.
+14. **Skeletal animation (AN1–AN6).** After meshes, reusing the animator from step 10.
+15. **3D physics (P9–P14).** Jolt behind the same `PhysicsEngine` API as Box2D.
+16. **2D lighting (D1).** Once render targets and multiple passes per view exist (RA1, RA6).
+17. **Runtime UI (U1–U7), audio (AU1–AU4) and the systems under [More engine systems](#more-engine-systems).** Physics, UI text and audio are independent of each other once assets exist: pick the order by what the first game needs.
+
+## Feature overview
+
+What a 2D/3D engine is usually expected to have, and where Hydro is. **Have** = usable today, **Partly** = started, **Planned** = on this page.
+
+| Area | Feature | Status | Roadmap |
+| --- | --- | --- | --- |
+| Core | Subsystem lifecycle, layers, log, time, events, input polling | Have | [Core](#core-engine-systems) |
+| Core | Action-mapped input, gamepads | Planned | C1 |
+| Core | Job system, profiler, frame allocator | Planned | C3, C5, C6 |
+| Scene | ECS (EnTT), UUIDs, scenes and prefabs (YAML), play mode | Have | [Scene](#scene), [ECS](#ecs) |
+| Scene | Hierarchy, nested/overridable prefabs, additive scenes | Planned | S3, G3, G4 |
+| Scripting | Native C++ scripts by name | Have | E1, E7 |
+| Scripting | Game DLL reload, script fields; a managed language (C# or Lua) | Planned | E7, G1 |
+| Editor | Editor/Game windows, inspector, project window, console, themes | Have | [Editor](#editor-oxygen) |
+| Editor | Picking, gizmos, undo/redo, sprite and texture editors | Planned | ED1–ED4, D4, D5 |
+| Rendering | Vulkan frame loop, render views, batched textured sprites, hot-reloaded shaders | Have | [Rendering](#rendering) |
+| Rendering | Depth, meshes, materials, PBR, lights, shadows, cube maps, post-processing | Planned | R9–R20 |
+| 2D | Sprites, sort order, alpha blending | Have | R5 |
+| 2D | Shapes, sprite sheets, atlases, animation, tilemaps, 2D lights, particles | Planned | [2D](#2d) |
+| Animation | Sprite animation, tweens, skeletal animation, state machines | Planned | [Animation](#animation) |
+| Physics | Box2D (2D), Jolt (3D) | Planned | [Physics](#physics-box2d), [Physics 3D](#physics-3d-jolt) |
+| Audio | miniaudio, sources, listener, mixer groups | Planned | [Audio](#audio) |
+| UI | In-game text, canvas, widgets | Planned | [Runtime UI](#runtime-ui) |
+| Assets | Texture loading by path | Partly | [Assets](#assets) |
+| Assets | Handles, registry, importers (glTF, FBX), cooked format, packs | Planned | AS1–AS8, RT8 |
+| Runtime | Standalone executable, build from the editor | Planned | [Runtime](#runtime) |
+| Platform | Windows (MSVC) | Have | — |
+| Platform | Linux build | Planned | G11 |
 
 ## Recently added (October 18–20, 2026)
 
 | Area | What |
 | --- | --- |
+| Roadmap (Oct 20) | New sections: [Feature overview](#feature-overview), [Render pipeline abstraction](#render-pipeline-abstraction-vulkan), [2D](#2d), [Animation](#animation), [Physics 3D](#physics-3d-jolt), [More engine systems](#more-engine-systems); Rendering extended with materials, PBR, lights, shadows, cube maps and post (R11–R20) |
 | RAII and deletion queue (Oct 20) | `Renderer::SubmitResourceFree`: GPU objects free themselves after the frames in flight, so nothing waits for the GPU mid-frame (hot reload, wireframe toggle, view resize, dropping textures). Every Vulkan wrapper frees in its destructor; owners hold `Scope`s and hand out references. Dead `VullkanTexture`, `VulkanBuffer`, `VulkanRenderCommandBuffer` and `Renderer3D` code removed (A3, A4) |
 | Textured sprites (Oct 20) | `Texture2D` (`ImageSpecification` + `TextureProperties`, VMA, `LoadFromFile` shares by file), `SpriteRendererComponent::Texture` saved as a path, inspector texture field (pick or drop from the Project window), 32 texture slots per draw call with a new draw when they run out, texture stats; white texture made in code |
 | Cameras | `Camera` (clip space handled once: `*_ZO` depth, Y flip), `SceneCamera` + `CameraComponent` (saved, primary camera), `EditorCamera` (orbit, pan, zoom, 2D mode) |
@@ -82,14 +121,204 @@ Quick wins to slot in any time: delete the dead files (`DeltaTime.h`, `LayerCont
 | --- | --- | --- |
 | R1 | Per-frame resources (command buffer, fence, semaphores, vertex buffers, UBO, colour target) | Done (PR #26, PR #27) |
 | R2 | One command buffer per frame: offscreen pass → swapchain pass with ImGui → present | Done (PR #27) |
-| R3 | Dynamic rendering and synchronization2 (Vulkan 1.3); depth attachment | Open (needs a decision on requiring Vulkan 1.3) |
-| R4 | Framebuffer abstraction with a spec and `Resize()`; entity-ID attachment for click-to-select | Partly: `RenderView` (spec, `SetSize`), several per frame (Oct 18, 2026). No entity-ID attachment |
-| R5 | Renderer2D: `BeginScene(camera)`, sprites, lines, circles, texture slots, alpha blending, stats | Partly: unlimited batching and stats (PR #26), alpha blending, clear colour and wireframe from `RendererSettings`, `BeginScene(view, camera)` / `EndScene` into `RenderView`s (Oct 18, 2026); texture slots with texture flushes, `DrawQuad(transform, texture, tiling, tint)` (Oct 20, 2026). Left: lines, circles, sort order |
-| R6 | Honour every `PipelineSpecification` field; pipeline cache; layouts from SPIR-V reflection; runtime shader compilation with shaderc | Partly: every field is applied, shaders compile at runtime with shaderc and hot reload. No pipeline cache or reflection yet |
-| R7 | Growing per-frame descriptor allocator; set 0 = per-frame data, set 1 = material | Open |
-| R8 | `SceneCamera` and `EditorCamera`; depth range and Y flip handled once, in the camera | Done (Oct 18, 2026): `Camera::Perspective`/`Orthographic` use `*_ZO` and flip Y; front face is counter-clockwise; the viewport image is no longer flipped in ImGui |
-| R9 | 3D path: mesh asset, `MeshComponent`, depth testing, basic lit shader | Open |
-| R10 | GPU debugging: debug messenger, object names, pass labels, timestamps | Partly: messenger (PR #27) and 2D-pass timestamps (PR #26) |
+| R3 | Dynamic rendering and synchronization2 (Vulkan 1.3); depth attachment | Open (needs a decision on requiring Vulkan 1.3). Easier now that every resource frees itself (A3); see RA1 |
+| R4 | Framebuffer abstraction with a spec and `Resize()`; entity-ID attachment for click-to-select | Partly: `RenderView` (spec, `SetSize`), several per frame (Oct 18, 2026). No depth or entity-ID attachment; `VulkanRenderPass` is one colour image. Replaced by `RenderTarget` (RA1) |
+| R5 | Renderer2D: `BeginScene(camera)`, sprites, lines, circles, texture slots, alpha blending, stats | Partly: unlimited batching and stats (PR #26), alpha blending, clear colour and wireframe from `RendererSettings`, `BeginScene(view, camera)` / `EndScene` into `RenderView`s (Oct 18, 2026); texture slots with texture flushes, `DrawQuad(transform, texture, tiling, tint)` (Oct 20, 2026); sprite sort order (`SpriteRendererComponent::SortOrder`, then Z, sorted in `SceneRenderer`). Left: lines, circles (D2) |
+| R6 | Honour every `PipelineSpecification` field; pipeline cache; layouts from SPIR-V reflection; runtime shader compilation with shaderc | Partly: every field is applied, shaders compile at runtime with shaderc and hot reload. No pipeline cache or reflection yet (RA2) |
+| R7 | Growing per-frame descriptor allocator; set 0 = per-frame data, set 1 = material | Open (RA3) |
+| R8 | `SceneCamera` and `EditorCamera`; depth range and Y flip handled once, in the camera | Done (Oct 18, 2026) |
+| R9 | 3D path: mesh asset, `MeshComponent`, depth testing, an unlit then a basic lit shader | Open. `Renderer3D` is an empty placeholder; `tiny_obj_loader` is vendored but unused. Needs R3/RA1 (depth) and AS6 (mesh import) |
+| R10 | GPU debugging: debug messenger, object names, pass labels, timestamps | Partly: messenger (PR #27) and 2D-pass timestamps (PR #26). See RA12 |
+| R11 | **Materials**: `Material` asset (shader + parameter block + textures) and material instances; set 1 per material; sprites can take a material too (custom 2D shaders, 2D lighting) | Open (needs AS1, RA3) |
+| R12 | **PBR**: metallic-roughness (glTF's model), Cook-Torrance GGX, normal, occlusion and emissive maps, linear workflow on an HDR target | Open (needs R11, R16) |
+| R13 | **Lights**: `DirectionalLightComponent` (the **main light**: one per scene drives the sun, shadows and sky), `PointLightComponent`, `SpotLightComponent`; lights in a storage buffer; forward first, clustered (Forward+) when light counts grow | Open |
+| R14 | **Shadows**: cascaded shadow maps for the main light, spot-light shadow maps, point-light cube shadows; PCF filtering; shadow settings per light | Open (needs R13, RA6) |
+| R15 | **Cube maps and environment**: `TextureCube` (six faces, or an equirectangular HDR converted with a compute shader), skybox, image-based lighting (irradiance map, prefiltered specular, BRDF LUT), reflection probes later | Open (`TextureType::TextureCube` and `ImageSpecification::Layers` exist; `VulkanImage` makes 2D images only) |
+| R16 | **HDR and post-processing**: `RGBA16F` scene target, exposure, tonemapping (ACES or AgX), bloom, colour grading LUT, FXAA/SMAA (TAA later), vignette; a post-process stack on the camera | Open (needs RA1, RA6) |
+| R17 | **Texture quality**: mipmaps (`TextureProperties::GenerateMips`, blit chain), anisotropic filtering, compressed textures (BC7/BC5 through KTX2, cooked) | Open (`GenerateMips` exists but isn't applied) |
+| R18 | **Culling and instancing**: frustum culling per view, instanced mesh draws, LOD selection later; GPU-driven culling much later | Open |
+| R19 | **Debug and editor rendering**: line renderer for 3D, wire boxes and spheres, an infinite editor grid, light and camera icons, selection outline | Open (needs D2 lines) |
+| R20 | **Skinned meshes**: joint indices and weights in the vertex layout, bone matrices in a storage buffer, skinning in the vertex shader | Open (with AN3, AN4) |
+
+### Tasks
+
+**Foundation (R3, R4, R7; details in [Render pipeline abstraction](#render-pipeline-abstraction-vulkan))**
+- [ ] Decide on Vulkan 1.3; enable `dynamicRendering` and `synchronization2` through a feature chain in `VulkanDevice` (RA10)
+- [ ] `RenderTarget` from a `RenderTargetSpecification` (colour formats, depth format, entity-ID `R32_SINT`), one set of images per frame in flight, `Resize`; `RenderView` owns one
+- [ ] Pipelines take attachment formats instead of a `VkRenderPass`
+- [ ] Depth attachment on scene views; 2D keeps depth test off, 3D turns it on
+- [ ] Entity-ID attachment written by the quad shader; `RenderView::ReadEntityID(x, y)` (copy one pixel to a host buffer, read a frame later) for ED1
+
+**3D path (R9, R11–R13)**
+- [ ] `Mesh` asset (vertex + index buffers in GPU memory, sub-meshes with a material each), imported from glTF (AS6)
+- [ ] `MeshComponent { AssetHandle Mesh; std::vector<AssetHandle> Materials; }` + submission in `SceneRenderer` (opaque front to back, transparent back to front)
+- [ ] `Renderer3D::BeginScene(view, camera)` / `DrawMesh(mesh, material, transform)` / `EndScene`, recorded in the same view as 2D (3D first, 2D on top, or sorted by layer)
+- [ ] Push constants for the object transform (RA2); camera in set 0
+- [ ] `Material` asset: shader handle, parameters (`std::vector<std::byte>` laid out from reflection), texture handles; `MaterialInstance` overrides; default material
+- [ ] `DirectionalLightComponent { Color, Intensity, IsMainLight }`; `Scene::GetMainLight()` picks the flagged one, else the first
+- [ ] `SceneEnvironment` (per scene, saved): skybox, ambient colour/intensity, fog
+- [ ] Lambert/Blinn-Phong shader first, then PBR (R12)
+
+**PBR, environment and post (R12, R15, R16)**
+- [ ] PBR shader following [LearnOpenGL PBR](https://learnopengl.com/PBR/Theory) and [Filament's material model](https://google.github.io/filament/Filament.html); test with the [glTF sample models](https://github.com/KhronosGroup/glTF-Sample-Assets)
+- [ ] Scene target `RGBA16F`; tonemap pass to the view's `SRGB` image ([ACES fit](https://knarkowicz.wordpress.com/2016/01/06/aces-filmic-tone-mapping-curve/) or AgX)
+- [ ] `TextureCube` (6 layers, `VK_IMAGE_VIEW_TYPE_CUBE`); equirect HDR → cube in a compute shader (needs RA14)
+- [ ] Skybox pass; IBL: irradiance convolution, prefiltered environment mips, BRDF LUT ([LearnOpenGL IBL](https://learnopengl.com/PBR/IBL/Diffuse-irradiance), Sascha Willems' `pbribl` sample)
+- [ ] Bloom ([physically based bloom](https://learnopengl.com/Guest-Articles/2022/Phys.-Based-Bloom)), FXAA, colour grading; `PostProcessComponent` on the camera
+
+**Lights and shadows (R13, R14)**
+- [ ] `PointLightComponent { Color, Intensity, Radius }`, `SpotLightComponent { Color, Intensity, Range, InnerAngle, OuterAngle }`; packed into a per-frame storage buffer (RA4)
+- [ ] Light limit and stats; later clustered light culling ([clustered shading](https://www.aortiz.me/2018/12/21/CG.html))
+- [ ] Shadow pass per light as frame graph passes (RA6): [cascaded shadow maps](https://learnopengl.com/Guest-Articles/2021/CSM) for the main light, single maps for spots, cube maps for points; PCF
+
+**Quality and debug (R17–R19)**
+- [ ] Mip generation with `vkCmdBlitImage` at upload; `samplerAnisotropy` from capabilities
+- [ ] Frustum culling of meshes per view; instancing for repeated meshes
+- [ ] Debug line batch for 3D (shared with D2 lines); [infinite grid shader](https://bgolus.medium.com/the-best-darn-grid-shader-yet-727f9278b9d8) in the Editor window
+
+**Docs and links:** [vkguide.dev](https://vkguide.dev) (modern Vulkan 1.3 engine guide: dynamic rendering, descriptor allocators, GPU-driven), [Sascha Willems' Vulkan samples](https://github.com/SaschaWillems/Vulkan) (`pbr`, `pbribl`, `shadowmappingcascade`, `deferred`), [Khronos Vulkan Samples](https://github.com/KhronosGroup/Vulkan-Samples), [glTF 2.0 spec](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html).
+
+## Render pipeline abstraction (Vulkan)
+
+From a pass over `Platform/Vulkan` and `Renderer/` on October 20, 2026, after RAII. What works well and stays: resources are RAII through the deletion queue, specs describe creation ([Resource creation](Resource-Creation)), per-frame resources are explicit, one command buffer per frame. What will get in the way of 3D, 2D lighting and post-processing:
+
+- **The frame is hard-coded.** `Renderer::RenderFrame` calls `Renderer2D::Render`, then the swapchain pass. 3D, shadows, a lighting pass or post need passes that read each other's images, with barriers and layout changes between them; today each `VulkanRenderPass` sets those up for its one fixed case.
+- **Render targets are colour-only.** `VulkanRenderPass` holds one colour image per frame in flight, with a fixed format and no depth, and pipelines must be built against a `VkRenderPass`, which is why `Renderer2D` keeps a 1×1 compatibility render pass.
+- **`Renderer2D` does too much** (≈35 KB): batching, the `RenderView` implementation, ImGui texture registration (`imgui_impl_vulkan.h`), shader hot reload and pipeline rebuilds. A 3D renderer would have to copy or reach into it.
+- **Descriptors are hand-built per object.** Each `VulkanDescriptorBuilder` owns a pool, a layout and one set per frame; the texture array is fixed at 32, so the shader picks a texture with a `switch`. Layouts are written in C++, not read from the shaders.
+- **Buffers are three classes with one memory type.** Vertex, index and uniform buffers are separate host-visible classes; there are no storage buffers (needed for lights, instances, bones), no GPU-only buffers with staging, no push constants.
+- **Uploads block.** `VulkanCommandBuffer` submits and waits for each one-off upload, so loading a texture stalls the frame.
+- **Vulkan leaks out.** `Renderer.h`, `Renderer2D.h` and `RenderView.h` include `vulkan.h` (`VkCommandBuffer` in the present callback, `VkDescriptorSet` from `GetImGuiTexture`); `VulkanRendererContext` keeps the instance and device in statics ([#50](https://github.com/joelnl74/Hydro/issues/50)).
+- **One sampler per image.** `VulkanImage` creates its own sampler; images can't be 3D, arrays or cubes yet.
+
+| ID | Item | Status |
+| --- | --- | --- |
+| RA1 | **Render targets**: `RenderTarget` (spec: colour attachments with formats, optional depth, optional entity ID, size, per-frame images, `Resize`) replacing `VulkanRenderPass`; with dynamic rendering (R3) no `VkRenderPass`/`VkFramebuffer` objects and no compatibility pass | Open |
+| RA2 | **Pipelines**: built from attachment formats; a `VkPipelineCache` saved next to the executable; layouts from [SPIRV-Reflect](https://github.com/KhronosGroup/SPIRV-Reflect) (sets, bindings, push constants); push constants in `PipelineSpecification`; a compute pipeline | Open |
+| RA3 | **Descriptors**: a layout cache (same bindings → same layout), a growing per-frame descriptor allocator reset each frame (R7), a set-frequency convention (0 frame/camera, 1 material, 2 object). Later **bindless** textures ([descriptor indexing](https://docs.vulkan.org/samples/latest/samples/extensions/descriptor_indexing/README.html), core in 1.2): one big texture array, removes the 32-slot `switch` and texture flushes | Open |
+| RA4 | **Buffers**: one `VulkanBuffer` with a usage (vertex, index, uniform, storage, staging) and memory (GPU-only, or host-visible persistently mapped through VMA, [#34](https://github.com/joelnl74/Hydro/issues/34)); a per-frame linear upload buffer for dynamic data (C6) | Open |
+| RA5 | **Uploads**: an upload context that batches copies into one submit per frame (staging ring, fence or timeline semaphore), so textures and meshes upload without waiting; a transfer queue later; the base for async asset loading (AS8) | Open |
+| RA6 | **Frame graph**: passes declare the images and buffers they read and write; the graph orders them, inserts synchronization2 barriers and layout transitions, and creates transient targets. Start small: an ordered list of passes with declared inputs/outputs ([FrameGraph, GDC 2017](https://www.gdcvault.com/play/1024612/FrameGraph-Extensible-Rendering-Architecture-in), [render graphs and Vulkan](https://themaister.net/blog/2017/08/15/render-graphs-and-vulkan-a-deep-dive/)) | Open |
+| RA7 | **Split `Renderer2D`**: `RenderView` implementation into `Renderer` (views shared by 2D and 3D), `ShaderLibrary` (named shaders, hot reload for all of them, engine shader folder: A8), ImGui texture registration into `ImGuiLayer` (removes `imgui_impl_vulkan.h` from `Renderer2D`, A7) | Open |
+| RA8 | **No Vulkan in `Renderer/` headers** (A7): engine-facing `RenderTarget`, `Shader`, `Pipeline`, `Buffer`, `Texture2D`/`TextureCube` types with their Vulkan data in `Platform/Vulkan` (as `Texture2DData` does); `RenderView::GetImGuiTexture()` returns `ImTextureID`; the present callback gets an opaque command list | Open |
+| RA9 | **No static Vulkan handles**: instance and device passed through `VulkanRendererContext&` instead of statics ([#50](https://github.com/joelnl74/Hydro/issues/50)); `VulkanDevice` and `VulkanSwapChain` move to `Init`/`Shutdown` | Open |
+| RA10 | **Device features and capabilities**: one feature chain (dynamic rendering, synchronization2, timeline semaphores, descriptor indexing, `samplerAnisotropy`, `fillModeNonSolid`, `wideLines`), required vs optional, reported in `RendererCapabilities` | Partly: `RendererCapabilities` has wireframe and wide lines |
+| RA11 | **Images and samplers**: `VulkanImage` for 2D, arrays, cubes and 3D (`Layers`, `TextureType`), mips; a sampler cache keyed by `TextureProperties` | Open |
+| RA12 | **Debugging**: `DebugName` in every spec → `vkSetDebugUtilsObjectNameEXT`; `vkCmdBeginDebugUtilsLabelEXT` per pass; GPU timestamps per pass in Stats (C5); optional [RenderDoc in-app API](https://renderdoc.org/docs/in_application_api.html) capture key | Partly: messenger, one 2D timestamp |
+| RA13 | **Multithreaded recording**: secondary command buffers (or one command pool per thread) per pass, recorded on the `JobScheduler` (C3) | Open (later) |
+| RA14 | **Shaders**: compute stage (`ShaderType` is vertex/fragment only), `#define` permutations, a shader cache of compiled SPIR-V keyed by source hash; precompiled `.spv` in `Dist` (RT7) | Partly: shaderc at runtime, `#include`, hot reload of the quad shader |
+
+### Tasks
+
+Suggested order: RA10 → RA1 + RA2 (with R3) → RA3 → RA4 + RA5 → RA7 + RA8 → RA6 (before shadows and post) → the rest when needed.
+
+- [ ] `VulkanDevice`: feature chain (`VkPhysicalDeviceVulkan13Features` etc.), required/optional lists, fill `RendererCapabilities`
+- [ ] `RenderTargetSpecification { Width, Height, std::vector<ImageFormat> ColorFormats, ImageFormat DepthFormat, bool EntityID, std::string DebugName }`; `RenderTarget` with `Begin(cmd, frame, clear)` / `End` via `vkCmdBeginRendering`, layout transitions with `vkCmdPipelineBarrier2`
+- [ ] `PipelineSpecification`: `ColorFormats`, `DepthFormat` instead of `RenderPass`; `PushConstants` ranges; delete `Renderer2D`'s compatibility pass
+- [ ] `VulkanSwapChain` presents with dynamic rendering too (no present render pass, no framebuffers)
+- [ ] `DescriptorLayoutCache` and `DescriptorAllocator` (pools of growing size, reset per frame in flight); `VulkanDescriptorBuilder` uses both
+- [ ] `VulkanBuffer { Usage, Memory, Size }` replacing the three buffer classes; storage buffers; persistent mapping
+- [ ] `UploadContext`: staging ring, records copies, one submit per frame, signals when done; `VulkanImage`/`Mesh` uploads go through it
+- [ ] Move `RenderView` out of `Renderer2D.cpp`; `Renderer2D` and `Renderer3D` both record into a view
+- [ ] `ShaderLibrary::Load(name, spec)` / `Get(name)`; engine shaders from an engine resources folder (A8); every loaded shader watched for hot reload
+- [ ] `ImGuiLayer::RegisterImage(...)` → `ImTextureID`; `Renderer2D` stops including `imgui_impl_vulkan.h`
+- [ ] Frame graph v1: `RenderGraph::AddPass(name, setup, execute)`; reads/writes; barrier generation; transient targets; dump to the log or an editor window
+- [ ] `VulkanImage`: cube and array images, mip chain; `SamplerCache`
+- [ ] Debug names and labels everywhere; timestamps per pass
+
+## 2D
+
+Sprites with textures, sort order and alpha blending work (R5). This section is everything else a 2D game and its workflow need. Asset-backed items (sheets, atlases, animations, tile palettes) need the asset system (AS1–AS3) first.
+
+| ID | Item | Status |
+| --- | --- | --- |
+| D1 | **2D lighting**: `Light2DComponent` (global, point, spot, freeform), normal maps on sprites, a light pass into an accumulation target multiplied over the scene, shadow casters (`ShadowCaster2DComponent`), light layers | Open (needs RA1, RA6, R11 sprite materials) |
+| D2 | **Shapes**: lines, circles (SDF quad: fill, thickness, fade), rectangle outlines, rounded rectangles, polygons; `CircleRendererComponent`, `LineRendererComponent`; `Renderer2D::DrawLine/DrawCircle/DrawRect`; also used for debug draw | Open (`Statistics::LineCount` exists, nothing draws lines) |
+| D3 | **Sprite sheets and texture atlases**: a `Sprite` asset is a texture + UV rect + pivot + pixels-per-unit; grid and alpha-based slicing; an atlas packer at import/cook time (many sprites → one texture, fewer texture flushes) | Open (needs AS1–AS3) |
+| D4 | **Sprite settings editor**: a Sprite Editor window: slice a sheet (grid / automatic), name sprites, set pivots and nine-slice borders, edit the physics outline | Open (needs D3) |
+| D5 | **Texture settings editor**: texture import settings in the inspector: filter (nearest for pixel art), wrap, sRGB, mipmaps, max size, compression, pixels-per-unit, sprite mode (single / multiple); **Apply** re-imports | Open (needs AS2; `TextureProperties` exists but isn't saved per texture) |
+| D6 | **2D animations**: `SpriteAnimation` asset (frames, per-frame duration, loop / once / ping-pong, events), `SpriteAnimatorComponent` (clip, speed, playing), a system in `OnUpdateRuntime`; preview in the editor | Open (replaces C10's sprite part) |
+| D7 | **2D animation engine setup**: one animation core shared with 3D (AN1): clips with tracks, an `Animator` with a state machine (states, transitions, parameters: bool, float, int, trigger), property tracks (any component field: colour, position, scale), events to scripts | Open (with AN1, AN5) |
+| D8 | **Tilemaps**: `Tileset`/tile palette asset, `TilemapComponent` (grid, chunks of tiles, batched draw), tile painting in the Editor window (brush, fill, erase, picker), rule tiles for autotiling, tilemap colliders (Box2D chain shapes) | Open |
+| D9 | **Sorting layers**: named sorting layers in project settings + order in layer (today: `SortOrder` + Z); Y-sorting for top-down games | Partly: `SortOrder` |
+| D10 | **Pixel-perfect rendering**: pixels-per-unit, integer scaling of a low-resolution target, snapping, nearest filtering, letterboxing | Open (needs D5, RT2) |
+| D11 | **2D camera tools**: follow with dead zone and smoothing, bounds, screen shake, parallax layers | Open |
+| D12 | **2D particles**: emitter component, CPU first through `Renderer2D` (C11), texture-sheet animation, additive blending (`BlendMode::Additive` exists) | Open |
+| D13 | **Nine-slice sprites**: borders from D4, drawn as nine quads; used by sprites and UI images (U4) | Open |
+| D14 | **2D skeletal animation** (later): bones and skinned sprites, or the [Spine runtime](https://esotericsoftware.com/spine-runtimes) (needs a Spine licence for users) | Open (later) |
+| D15 | **2D editor workflow**: the editor camera's 2D mode with a grid and snapping, drag a sprite from the Project window to create an entity, a rect tool for size and pivot, sprite thumbnails, alt-drag to duplicate | Partly: 2D camera mode, drop images onto a sprite's texture |
+
+### Tasks
+
+**Shapes and lines (D2)**
+- [ ] Line batch in `Renderer2D` (own vertex buffer and pipeline, `PrimitiveTopology::Lines`), `DrawLine(p0, p1, colour)`, `DrawRect(transform, colour)`
+- [ ] Circle batch: quad + SDF fragment shader (`Thickness`, `Fade`), `DrawCircle(transform, colour, thickness, fade)`; [2D SDF functions](https://iquilezles.org/articles/distfunctions2d/) for rounded rects and more shapes
+- [ ] `CircleRendererComponent`, `LineRendererComponent`; saving, copy, inspector
+- [ ] Use it: physics collider outlines (P7), selection outline, camera bounds in the Editor window
+
+**Sprite sheets, atlases and editors (D3–D5, D13)**
+- [ ] Texture import settings in the asset registry (`TextureImportSettings { Filter, Wrap, SRGB, GenerateMips, MaxSize, PixelsPerUnit, SpriteMode }`); inspector page for a selected texture; re-import on Apply
+- [ ] `Sprite` asset (texture handle, rect in pixels, pivot, borders); a sheet's sprites as sub-assets of its texture
+- [ ] `SpriteRendererComponent` takes a sprite handle (texture + UVs) as well as a plain texture; `Renderer2D::DrawQuad` takes UV min/max
+- [ ] Sprite Editor window: grid slicing (cell size, offset, padding), automatic slicing by alpha islands, pivot and border handles, names
+- [ ] Atlas packing at cook time (RT8) with [stb_rect_pack](https://github.com/nothings/stb) or a MaxRects packer; sprites remap their UVs
+- [ ] Nine-slice drawing for sprites with borders
+
+**Animation (D6, D7)**
+- [ ] `SpriteAnimation` asset: list of sprite handles with durations, loop mode, events (frame → name)
+- [ ] `SpriteAnimatorComponent { AssetHandle Animation; float Speed; bool PlayOnStart; }` + runtime state (time, frame), not saved
+- [ ] Animation system stage after scripts (A5); script API `Play(name)`, `IsPlaying()`, `OnAnimationEvent(name)`
+- [ ] Editor: an Animation window to build a clip from selected sprites and preview it
+- [ ] Then the shared `Animator` state machine (AN5), with sprite animation as one track type
+
+**Tilemaps (D8)**
+- [ ] `Tileset` asset (texture + tile size, per-tile collision and properties); `TilemapComponent` (cell size, chunks of 16×16 tile indices)
+- [ ] Batched chunk drawing (one cached vertex buffer per chunk, rebuilt when edited)
+- [ ] Tile palette window and paint tools in the Editor window; undo (ED4)
+- [ ] Rule tiles (neighbour rules → tile); tilemap collider built from solid tiles as chain shapes (P2)
+
+**Lighting (D1)**
+- [ ] `Light2DComponent { Type, Color, Intensity, Radius, InnerAngle, OuterAngle, Falloff }`, a global light per scene
+- [ ] Light pass: draw each light into a light target (additive), then combine with the scene colour; normal-mapped sprites ([normal-mapped 2D lighting](https://github.com/mattdesl/lwjgl-basics/wiki/ShaderLesson6))
+- [ ] Shadow casters from sprite outlines or colliders ([2D shadows](https://github.com/mattdesl/lwjgl-basics/wiki/2D-Pixel-Perfect-Shadows) or geometry shadows)
+
+**Camera, layers and workflow (D9–D11, D15)**
+- [ ] Sorting layers list in project settings; `SpriteRendererComponent::SortingLayer`; Y-sort option per layer
+- [ ] Pixel-perfect camera option: reference resolution, pixels-per-unit, integer upscale with letterbox
+- [ ] `CameraFollowComponent` (target, dead zone, damping, bounds) and a shake helper for scripts
+- [ ] Editor grid + snapping in 2D mode; drag a texture or sprite into the Editor window to create a sprite entity
+
+## Animation
+
+One animation core for 2D and 3D: clips sample tracks, an animator blends and switches clips, and systems write the results into components. Sprite animation (D6) is the first user; skeletal animation builds on the same clips and animator.
+
+| ID | Item | Status |
+| --- | --- | --- |
+| AN1 | **Animation core**: `AnimationClip` asset with tracks (float, vec2/3/4, quaternion, sprite frame, event), keyframes with step / linear / cubic interpolation, sampling at a time | Open |
+| AN2 | **Property animation and tweens**: tracks that target a component field by name (from the component registry, A6); `Tween` helpers for scripts (move to, fade, scale with easing functions) | Open (needs A6 for property tracks; tweens can start now) |
+| AN3 | **Skeleton**: `Skeleton` asset (bone hierarchy, bind pose, inverse bind matrices) and skinned meshes imported from glTF/FBX (AS6); `SkinnedMeshComponent` | Open (needs AS6, R9) |
+| AN4 | **Skinning**: joints and weights in the vertex layout, a bone-matrix storage buffer per skinned mesh, skinning in the vertex shader (R20); compute skinning later | Open |
+| AN5 | **Animator**: playback, cross-fade, blend trees (1D and 2D, e.g. idle/walk/run), a state machine with parameters and transitions, layers with bone masks, root motion | Open |
+| AN6 | **Animation events** to scripts (`OnAnimationEvent(name)`), footstep sounds through audio (AU3) | Open |
+| AN7 | **Inverse kinematics** (two-bone, look-at, foot placement), later | Open (later) |
+| AN8 | **Editor**: animation preview in the inspector, a timeline/dope-sheet window for clips, a graph editor for animator state machines ([imgui-node-editor](https://github.com/thedmd/imgui-node-editor)) | Open |
+
+### Tasks
+
+**Core (AN1, AN2)**
+- [ ] `AnimationClip { Duration, Loop, std::vector<Track> }`, `Track { Target, Type, Keys }`, `Sample(time, out)`; binary in the cooked format (RT8)
+- [ ] `Tween` script helpers with [easing functions](https://easings.net) (`EaseInOutQuad`, `EaseOutBack`...)
+- [ ] Property tracks resolved through the component registry (A6)
+
+**Skeletal (AN3–AN5)**
+- [ ] Import skins and animations from glTF with [fastgltf](https://github.com/spnda/fastgltf) or [cgltf](https://github.com/jkuhlmann/cgltf); FBX with [ufbx](https://github.com/ufbx/ufbx) (AS6)
+- [ ] `Skeleton` and joint palette; `SkinnedMeshComponent { Mesh, Skeleton, Materials }`
+- [ ] Animation stage after scripts: sample → blend → local poses → model-space matrices → upload to the bone buffer
+- [ ] GPU skinning in the vertex shader; bounds for culling
+- [ ] Animator state machine shared with 2D (D7): `AnimatorController` asset, `AnimatorComponent`, script API `SetFloat/SetBool/SetTrigger`
+- [ ] Consider [ozz-animation](https://github.com/guillaumeblanc/ozz-animation) (MIT; sampling, blending, IK, compression) instead of writing sampling and blending by hand
+
+**Docs and links:** [glTF skins and animations](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#skins), [LearnOpenGL skeletal animation](https://learnopengl.com/Guest-Articles/2020/Skeletal-Animation), [Sascha Willems' `gltfskinning` sample](https://github.com/SaschaWillems/Vulkan).
 
 ## Core engine systems
 
@@ -106,8 +335,8 @@ Subsystems follow [Subsystems](Subsystems): explicit `Init` / `Shutdown` called 
 | C7 | **Error handling**: `HY_CORE_VERIFY`, `VK_CHECK_RESULT` asserting in Debug ([#35](https://github.com/joelnl74/Hydro/issues/35)), crash log flush | Partly: `HY_CORE_ASSERT` |
 | C8 | **Configuration**: engine/user settings file next to the project (window size, vsync, last project), command-line options | Partly: `.hyproj` with renderer settings |
 | C9 | **Runtime application**: see [Runtime](#runtime) | Open |
-| C10 | **Animation**: sprite-sheet animation component and system, tweening helpers for scripts | Open |
-| C11 | **Particles**: 2D particle emitter component, CPU first (batched through `Renderer2D`), GPU later | Open |
+| C10 | **Animation**: sprite-sheet animation component and system, tweening helpers for scripts | Moved: sprite animation is D6, tweens AN2, the shared core [Animation](#animation) |
+| C11 | **Particles**: 2D particle emitter component, CPU first (batched through `Renderer2D`), GPU later | Open (2D details in D12; GPU particles need compute, RA14) |
 
 ### Tasks
 
@@ -138,7 +367,7 @@ Subsystems follow [Subsystems](Subsystems): explicit `Init` / `Shutdown` called 
 - [ ] Command line: `--project <path>`, `--scene <path>`, `--validation`
 
 **Animation and particles (C10, C11)**
-- [ ] `SpriteAnimationComponent` (frames from a sprite sheet, frame time, loop) + system in `OnUpdateRuntime`
+- [ ] Sprite animation: see [2D](#2d) (D6) and [Animation](#animation)
 - [ ] `ParticleEmitterComponent` (rate, lifetime, start/end colour and size, velocity range) + a CPU particle system drawing through `Renderer2D`
 
 ## Runtime
@@ -152,8 +381,11 @@ A third project next to `Hydro` and `Oxygen`: the game as players run it. It lin
 | RT3 | Window options for the game: title from the project, start size, fullscreen / borderless / windowed, vsync from `RendererSettings`, cursor mode; saved in the project (`ProjectConfig.Runtime`) | Open |
 | RT4 | Scripts in the runtime: the same `ScriptRegistry` registration as the editor (the game's scripts in a shared static library, later the game module DLL from E7) | Open |
 | RT5 | Scene switching from scripts (`SceneManager::LoadScene("Level2")` style: load by asset handle, swap at the end of the frame) | Open |
-| RT6 | Build / package from the editor (**File > Build**): copy the runtime executable, `shaderc_shared.dll` (or precompiled `.spv`), the project file and its assets into an output folder | Open |
+| RT6 | **Build an executable** from the editor (**File > Build**): copy the runtime executable (renamed to the game), `shaderc_shared.dll` (or precompiled `.spv`), the project file and its assets into an output folder. First version copies source assets; RT8–RT10 replace that with cooked data | Open (needs RT1, RT2) |
 | RT7 | Shipping config (`Dist`): no validation layers, no shader hot reload, logs to file only, assets later packed into one archive | Partly: `Dist` turns off validation and hot reload |
+| RT8 | **Own runtime asset format** (cooked assets): the editor imports source files (PNG, glTF, FBX, WAV, YAML scenes) and the build writes engine-ready binaries: textures as KTX2 with mips and BC compression, meshes as vertex/index blobs in the engine's layout, animations and skeletons as sampled tracks, scenes and prefabs as binary (or kept YAML at first), shaders as SPIR-V. Each file has a small header (magic, type, version, asset handle). The runtime only reads cooked files, so stb_image, ufbx/fastgltf, yaml-cpp (optionally) and shaderc stay out of `Dist` | Open (needs AS1–AS3) |
+| RT9 | **Asset packs**: cooked assets bundled into one or a few `.hypak` files (table of contents: handle → offset, size, compression), [LZ4](https://github.com/lz4/lz4) or [zstd](https://github.com/facebook/zstd) per entry, memory-mapped reads; only assets reachable from the scenes in the build are included | Open (needs RT8) |
+| RT10 | **Build settings and pipeline**: a **Build Settings** window (scenes in the build and the start scene, configuration, output folder, game name, icon, window defaults); build steps: validate → cook changed assets (cached by source hash) → pack → copy the runtime and DLLs → write the runtime project file → optionally run the game; a command-line build (`Oxygen --build <project>`) for CI | Open (needs RT6) |
 
 ### Tasks
 
@@ -180,6 +412,14 @@ A third project next to `Hydro` and `Oxygen`: the game as players run it. It lin
 - [ ] **File > Build** in Oxygen: pick an output folder, copy `Runtime.exe` (renamed to the project name), DLLs, `.hyproj`, `Assets/`, shaders
 - [ ] `Dist`: log to file only, no validation, no hot reload; later precompiled `.spv` and an asset pack
 
+**RT8–RT10: cooked assets, packs and the build pipeline**
+- [ ] `AssetCooker` (editor only) with one cooker per asset type: `Texture → .hytex` (KTX2 via [KTX-Software](https://github.com/KhronosGroup/KTX-Software), BC7/BC5 or [Basis Universal](https://github.com/BinomialLLC/basis_universal)), `Mesh → .hymesh`, `Skeleton`/`AnimationClip → .hyanim`, `Scene → .hyscene` (binary later), shaders → `.spv`
+- [ ] Common header `{ Magic 'HYAS', AssetType, Version, AssetHandle, DataSize }`; a loader per type in the runtime, chosen by `AssetType`
+- [ ] Cook cache in the project's `Library/` folder keyed by source hash + import settings, so builds only re-cook what changed (also speeds up editor loads)
+- [ ] `AssetManager` reads either the registry + source files (editor) or the pack's table of contents (runtime) behind the same `GetAsset<T>(handle)`
+- [ ] Pack writer/reader (`.hypak`), compression per entry, dependency walk from the build's scenes
+- [ ] Build Settings window (saved in the project), **File > Build** and **Build and Run**, progress and errors in the Console; `--build` command line for CI (A2)
+
 ## Assets
 
 | ID | Item | Status |
@@ -189,6 +429,9 @@ A third project next to `Hydro` and `Oxygen`: the game as players run it. It lin
 | AS3 | Asset types: texture, font, sound, scene, prefab, shader; components reference assets by handle (sprite texture, text font, audio clip) | Open. Interim (Oct 20, 2026): `Texture2D` exists and sprites hold a `Ref<Texture2D>` saved as a path, marked `TODO(assets)` |
 | AS4 | Hot reload for every asset type through `FileWatcher` (shaders already reload) | Partly: shaders |
 | AS5 | Editor: Project window thumbnails, drag assets onto component fields, import settings in the inspector | Partly: drag prefabs and scenes; drag images onto a sprite's texture field (by path) |
+| AS6 | **Model import**: glTF 2.0 with [fastgltf](https://github.com/spnda/fastgltf) (or [cgltf](https://github.com/jkuhlmann/cgltf)) as the main format; FBX with [ufbx](https://github.com/ufbx/ufbx) (single file, MIT) or [Assimp](https://github.com/assimp/assimp) (many formats, heavy); OBJ through the vendored tinyobjloader. Produces mesh, material, texture, skeleton and animation assets as sub-assets of the model file, with import settings (scale, axis conversion, tangents) | Open |
+| AS7 | **Robust loading**: missing or broken assets give a placeholder (magenta texture, error mesh) and a log entry instead of dropping the reference; dependency tracking (material → textures), reference-counted unloading, an asset browser of what's loaded in Stats | Open |
+| AS8 | **Async loading**: decode and upload on the `JobScheduler` (C3) with the upload context (RA5); `GetAsset` returns a placeholder until ready; loading screens and streaming use it (G3) | Open |
 
 ### Tasks
 
@@ -203,7 +446,10 @@ Recommended order; the reasons and details are on [Architecture](Architecture#pl
 - [ ] `SpriteRendererComponent::Texture` becomes `AssetHandle`; `SceneRenderer` resolves it (null → white); `EntitySerializer` saves the handle, still reads old `Texture: <path>` keys (imports the file), and stops including `Project.h`
 - [ ] Project window: registered assets with thumbnails (ImGui texture per `Texture2D`), drag handles; texture import settings in the inspector (nearest filtering for pixel art)
 - [ ] Hot reload: `FileWatcher` per loaded file → re-import into the same handle; old images freed through the deletion queue (A3)
-- [ ] Later: async loading on the `JobScheduler` (C3) with a placeholder; asset pack for `Dist` (RT7)
+- [ ] Later: async loading on the `JobScheduler` (C3) with a placeholder (AS8); asset pack for `Dist` (RT9)
+- [ ] Model importer (AS6): fastgltf first; meshes, materials and textures as sub-assets; then ufbx for FBX
+- [ ] Placeholders and error assets (AS7); keep the reference (handle) when a file is missing so saving doesn't drop it
+- [ ] Cooked formats and packs for the runtime: see [Runtime](#runtime) RT8–RT10
 
 ## Physics (Box2D)
 
@@ -247,6 +493,31 @@ Recommended order; the reasons and details are on [Architecture](Architecture#pl
 - [ ] Collider outlines in the Editor window (needs line drawing in `Renderer2D`, R5); a toggle in the Editor's View menu
 - [ ] Stats: body count, contact count, step time
 - [ ] Collision layers (category/mask bits) per collider; joints later
+
+## Physics 3D (Jolt)
+
+3D physics with [Jolt Physics](https://github.com/jrouwe/JoltPhysics) (MIT, C++17, multithreaded, used in shipped games and Godot). Alternatives: [PhysX 5](https://github.com/NVIDIA-Omniverse/PhysX) (BSD-3, heavier), Bullet (older). It sits behind the same `PhysicsEngine` subsystem as Box2D: one `PhysicsScene` per runtime scene runs a 2D world, a 3D world, or both, with the same fixed timestep (P3) and the same script callbacks (P4).
+
+| ID | Item | Status |
+| --- | --- | --- |
+| P9 | Add Jolt as a submodule (premake static lib); `PhysicsScene3D` (a `JPH::PhysicsSystem`) created with the runtime scene; Jolt's job system on the `JobScheduler` (C3) or its own thread pool at first | Open |
+| P10 | Components: `RigidbodyComponent` (static / dynamic / kinematic, mass, damping, axis locks), `BoxColliderComponent`, `SphereColliderComponent`, `CapsuleColliderComponent`, `MeshColliderComponent` (convex or static triangle mesh, from the mesh asset) | Open (needs R9 for mesh colliders) |
+| P11 | Character controller (`JPH::CharacterVirtual`): move and slide, slopes, steps, ground detection; `CharacterControllerComponent` | Open |
+| P12 | Shared physics API for 2D and 3D: collision layers and a layer matrix in project settings, `PhysicsMaterial` asset (friction, restitution), raycasts, shape casts and overlaps, triggers | Open |
+| P13 | Debug draw through Jolt's `DebugRenderer` into the 3D line batch (R19) | Open |
+| P14 | Interpolate rendered transforms between fixed steps (2D and 3D), so motion is smooth at any frame rate | Open |
+
+### Tasks
+
+- [ ] `Hydro/vendor/JoltPhysics` submodule, premake project (`USE_SSE4_2`, `JPH_DEBUG_RENDERER` in Debug)
+- [ ] Broad-phase layers (static, moving) and object layers from the project's collision layers
+- [ ] Bodies created for every `RigidbodyComponent` when the physics scene starts; transforms written back after each step
+- [ ] Contact listener → `OnCollisionBegin/End`, `OnTriggerBegin/End` after the step (same as P4)
+- [ ] `Physics::Raycast`, `SphereCast`, `OverlapSphere` with layer masks
+- [ ] Character controller component and a sample first-person script
+- [ ] Debug draw toggle in the Editor's View menu; body count and step time in Stats
+
+**Docs and links:** [Jolt documentation](https://jrouwe.github.io/JoltPhysics/), [Jolt samples](https://github.com/jrouwe/JoltPhysics/tree/master/Samples), [Fix your timestep](https://gafferongames.com/post/fix_your_timestep/) (for P3 and P14).
 
 ## Audio
 
@@ -312,6 +583,31 @@ In-game UI (not the editor's ImGui): screen-space canvases drawn after the scene
 - [ ] **Create > UI > Canvas / Text / Image / Button / Slider** in the hierarchy
 - [ ] Draw and drag rect transforms in the Editor window; anchor presets in the inspector
 
+## More engine systems
+
+Systems a general 2D/3D engine usually grows that aren't covered above. None is urgent; they are listed so they get a place in the architecture (subsystem position, components, editor window) before code depends on their absence.
+
+| ID | Item | Notes | Status |
+| --- | --- | --- | --- |
+| G1 | **Managed scripting**: C# through .NET hosting ([hostfxr](https://learn.microsoft.com/en-us/dotnet/core/tutorials/netcore-hosting)) or Mono, or Lua through [sol2](https://github.com/ThePhD/sol2); a `ScriptEngine` subsystem, bindings for entities, components, input, physics | Native scripts first (E7); choose once the native API is stable | Open (later) |
+| G2 | **Save games**: a `SaveSystem` that saves chosen components or script data to slots, with a version number and migration | Builds on the serializers | Open |
+| G3 | **Scene management**: load scenes by handle (RT5), additive scenes, a persistent scene for managers, async loading with a loading screen, streaming of large levels later | Needs AS1 | Open |
+| G4 | **Prefab system v2**: instances linked to their prefab asset, per-instance overrides, apply/revert, nested prefabs, variants | Prefabs are copies today | Open |
+| G5 | **Gameplay messaging**: an event bus for game events (separate from window events), entity signals, script-to-script calls by name | | Open |
+| G6 | **Timers and coroutines** for scripts (`WaitForSeconds`, `Invoke(after)`), driven by the scene's clock and pause | | Open |
+| G7 | **Developer console and CVars**: named variables (`r.vsync`, `phys.debug`) settable from a console, the command line and config files; an in-game debug overlay (stats, console) in non-Dist runtime builds | Ties into C8 and the Console window | Open |
+| G8 | **Localization**: string tables per language, a `LocalizedText` reference for UI text, font fallbacks for CJK | Needs U1 | Open |
+| G9 | **Navigation and AI**: grid A* for 2D, navmesh with [Recast & Detour](https://github.com/recastnavigation/recastnavigation) for 3D; `NavAgentComponent`; behaviour trees or state machines (could share the animator's graph code) | | Open (later) |
+| G10 | **Networking**: transport ([GameNetworkingSockets](https://github.com/ValveSoftware/GameNetworkingSockets) or ENet), replicated components, client/server play mode in the editor | Large; only if a game needs it | Open (later) |
+| G11 | **Platforms**: Linux build (premake `gmake2`/CMake, GLFW and Vulkan are already portable; `VK_USE_PLATFORM_WIN32_KHR` and `WindowsUtilities` need platform files), Steam Deck | | Open |
+| G12 | **Player settings menu support**: resolution, window mode, quality presets (shadows, AA, render scale), audio volumes, key rebinding saved per user | Uses C1, RT3, AU4 | Open |
+| G13 | **Crash handling**: minidumps on Windows, log flush, a crash dialog in the editor (C7) | | Open |
+| G14 | **Editor extensibility**: custom inspectors for components and scripts, editor-only scripts/tools, menu items registered by the game module, custom asset importers | Builds on A6 and E7 | Open |
+| G15 | **Editor quality of life**: multi-select, copy/paste of entities between scenes, hierarchy search, snapping settings, scene view bookmarks, play-mode state kept per window | With ED1–ED4 | Open |
+| G16 | **Profiler window**: CPU scopes and GPU passes as a timeline, memory per category; [Tracy](https://github.com/wolfpld/tracy) as an optional backend (C5) | | Open |
+| G17 | **Terrain and large worlds (3D)**: heightmap terrain with splat materials, foliage instancing, world partition, later | After R12, R18 | Open (later) |
+| G18 | **Video and splash**: a splash/logo screen for builds; video playback much later | | Open (later) |
+
 ## Architecture and code quality
 
 Agreed on October 19, 2026 after reviewing the engine and editor against the [Coding conventions](Coding-Conventions). The reasons are on [Architecture](Architecture#agreed-changes). Order: **A1 + A2** (tooling, CI) → **A3 + A4** (deletion queue, RAII, `Scope`; done Oct 20, 2026) → **A5** (`SystemContext`) before physics; the rest when you touch the area.
@@ -324,12 +620,12 @@ Agreed on October 19, 2026 after reviewing the engine and editor against the [Co
 | A4 | `Scope` instead of `Ref` for owned GPU objects (17 members); users get `T&` | Done (Oct 20, 2026): no `Ref<Vulkan...>` members left; `Renderer::GetRendererContext()`, `GetVulkanDevice()`, `GetPhysicalDevice()` and `GetVulkanSwapChain()` return references |
 | A5 | `SystemContext` + ordered stage list in `Scene` (Scripts → Physics → Transforms → Render submission); finishes E5 | Open |
 | A6 | Component registry (name, save/load, inspector draw); finishes E4's "one list" | Open |
-| A7 | No Vulkan in `Renderer/` headers; `RenderView` returns an `ImTextureID` | Open |
+| A7 | No Vulkan in `Renderer/` headers; `RenderView` returns an `ImTextureID` | Open (the plan is RA7, RA8) |
 | A8 | No asset paths in the engine: white texture made in code, engine resources folder or shader library (needed by RT1) | Partly (Oct 20, 2026): white texture made in code |
 | A9 | `LayerStack` owns `Scope<Layer>`; `VK_CHECK_RESULT` asserts ([#35](https://github.com/joelnl74/Hydro/issues/35)); typed dispatch + `Handled` ([#38](https://github.com/joelnl74/Hydro/issues/38), C2); `Entity` asserts (E6) | Open |
 | A10 | Naming: `m_PascalCase` members, PascalCase spec fields, misspelled names, `enum class` | Open |
 | A11 | Const and ownership in signatures; `"Hydro/..."` include paths | Partly (Oct 19, 2026): vendored headers (`entt.hpp`, `stb_image.h`, `tiny_obj_loader.h`) come through include directories instead of `vendor/` paths |
-| A12 | Remove global and static handles ([#50](https://github.com/joelnl74/Hydro/issues/50)); one memory path through VMA with persistently mapped dynamic buffers ([#34](https://github.com/joelnl74/Hydro/issues/34)) | Partly (Oct 20, 2026): every engine buffer and image is allocated through VMA (the raw `vkAllocateMemory` path went with `VullkanTexture`). Left: static instance/device handles, persistent mapping |
+| A12 | Remove global and static handles ([#50](https://github.com/joelnl74/Hydro/issues/50)); one memory path through VMA with persistently mapped dynamic buffers ([#34](https://github.com/joelnl74/Hydro/issues/34)) | Partly (Oct 20, 2026): every engine buffer and image is allocated through VMA (the raw `vkAllocateMemory` path went with `VullkanTexture`). Left: static instance/device handles (RA9), persistent mapping (RA4) |
 
 Done earlier: split `VulkanSwapChain` (PR #27); explicit frame loop with real delta time (`Time`); explicit startup and shutdown (`Init` / `Shutdown`, see [Subsystems](Subsystems)); the `.hyproj` project file with Render and Project Settings windows; `LayerController` → `LayerStack`.
 
