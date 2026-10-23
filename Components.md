@@ -11,7 +11,8 @@ Engine components live in `Hydro/src/Hydro/Scene/Components/Components.h`, excep
 | `TagComponent` | The entity's name | Yes | Yes | Name field at the top |
 | `IDComponent` | The entity's `UUID` | Yes | Yes (same UUID) | Shown read-only |
 | `TransformComponent` | Position, rotation, scale | Yes | Yes | Yes |
-| `SpriteRendererComponent` | A coloured, optionally textured quad | Yes (texture as a file path) | Yes (shares the texture) | Yes: colour, texture (pick or drop), tiling |
+| `SpriteRendererComponent` | A coloured, optionally textured quad; a sprite of a sheet | Yes (texture as a file path, sprite by name) | Yes (shares the texture) | Yes: colour, texture (pick or drop), tiling or sprite, flip |
+| `SpriteAnimatorComponent` | Plays named clips on the sprite | Yes (`.hyanim` path, start clip, play on start, speed; not the play state) | Yes (shares the set; play state starts fresh) | Yes: animations (pick or drop), start clip, play on start, speed |
 | `CameraComponent` | A camera the game can look through | Yes | Yes | Yes |
 | `NativeScriptComponent` | C++ scripts attached to the entity | Yes, by registered name | Bindings only (new instances) | Yes: list, remove, **Add Script** |
 
@@ -22,6 +23,7 @@ Engine components live in `Hydro/src/Hydro/Scene/Components/Components.h`, excep
 | System | Runs in | Reads | Writes |
 | --- | --- | --- | --- |
 | Native scripts | `Scene::OnUpdateRuntime` (play mode only) | `NativeScriptComponent` | Whatever the scripts touch |
+| Sprite animation | `UpdateSpriteAnimations`, `Scene::OnUpdateRuntime` after the scripts (play mode only) | `SpriteAnimatorComponent` | `SpriteAnimatorComponent` (play state), `SpriteRendererComponent` (`Texture`, `SpriteIndex`, `FlipX`) |
 | Engine systems | `Scene::OnUpdateEditor` (also called at runtime) | — | — (none yet; transform propagation goes here) |
 | Primary camera lookup | `Scene::GetPrimaryCameraEntity` | `CameraComponent` | — |
 | Sprite submission | `SceneRenderer::SubmitSprites` (from `RenderEditor` / `RenderRuntime`) | `TransformComponent` + `SpriteRendererComponent` | `Renderer2D` (textured quads) |
@@ -65,15 +67,34 @@ Engine components live in `Hydro/src/Hydro/Scene/Components/Components.h`, excep
 | --- | --- | --- |
 | `Color` | `1, 1, 1, 1` | RGBA, multiplies the texture; alpha-blended (alpha below 1 is see-through) |
 | `Texture` | `nullptr` | `Ref<Texture2D>`; null draws a plain coloured quad (the white texture). Sprites using the same file share one texture |
-| `TilingFactor` | `1` | How many times the texture repeats across the quad (the sampler wraps) |
+| `TilingFactor` | `1` | How many times the texture repeats across the quad (the sampler wraps). Single textures only |
+| `SortOrder` | `0` | Higher draws on top; equal values: lower Z first |
+| `SpriteIndex` | `0` | Which of the texture's sprites to draw: the whole image for a Single texture, the first sprite of a sheet. A playing Sprite Animator sets it |
+| `FlipX`, `FlipY` | `false` | Mirror the image horizontally / vertically |
 
 - Drawn as a 1×1 quad shaped by the entity's `TransformComponent`. Without one it isn't drawn (the inspector adds a transform when you add a sprite).
 - The image is stretched to the quad: set the transform's scale to the image's aspect ratio (the texture field's tooltip shows its size).
 - **Setting a texture.** In the inspector click the **Texture** field to pick a PNG/JPG/TGA/BMP, or drag an image from the **Project** window onto it; **X** clears it. In code: `sprite.Texture = Texture2D::LoadFromFile(path);` (returns `nullptr` and logs if the file can't be read).
 - **Saved** as `Texture: Textures/player.png`, relative to the project's asset folder (absolute if the file is outside it). Keep textures inside the asset folder so the project can move.
 - Any number of different textures per frame: one draw call takes 32 (one is the white texture), and the renderer starts another draw call when it needs more ("texture flushes" in Stats).
+- **Sprite sheets.** A texture whose `<image>.hymeta` says `SpriteMode: Multiple` is a sheet of named sprites ([Architecture](Architecture#sprite-sheets-and-import-settings)). The inspector then shows a **Sprite** dropdown instead of Tiling; the quad is placed by the sprite's pivot (feet for characters) and keeps the transform's scale (set it to the sprite's size in units). Saved as `Sprite: Farmer_Down_0` (by name, so re-slicing keeps it) plus `SpriteIndex` as the fallback.
 - TODO(assets): `Texture` becomes an `AssetHandle` once the asset system exists ([Architecture](Architecture#planned-asset-system)); scenes saved now keep loading.
-- Drawn in registry order with no depth test and no sorting, so later sprites draw over earlier ones regardless of Z.
+- No depth test: sprites are drawn from low to high `SortOrder`, then lower Z first, then in the order the scene stores them.
+
+### SpriteAnimatorComponent
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `Animations` | `nullptr` | `Ref<SpriteAnimationSet>`: the clips, from a `.hyanim` file. Sprites using the same file share one set |
+| `StartClip` | empty | Clip played when the game starts; empty = the set's `DefaultClip` |
+| `PlayOnStart` | `true` | Start `StartClip` on the first runtime update; off = wait for `SpriteAnimator::Play` |
+| `Speed` | `1` | Playback rate (2 = twice as fast, 0 = frozen) |
+
+- Needs a `SpriteRendererComponent` (the inspector adds one, and a transform): it writes the sprite's `Texture`, `SpriteIndex` and `FlipX` every runtime frame. Nothing animates while editing; picking a start clip shows its first frame.
+- **From scripts:** `SpriteAnimator::Play(GetEntity(), "WalkLeft")` (safe every frame: an already playing clip carries on), `Stop`, `Pause`, `Resume`, `IsPlaying`, `IsFinished`, `GetCurrentClip`, `SetSpeed`. See [Scene and ECS](Scene-and-ECS#sprite-animation).
+- **Setting the animations.** Click the **Animations** field to pick a `.hyanim`, or drag one from the **Project** window; **X** clears it. Saved as `Animations: Characters/Farmer.hyanim`, relative to the asset folder. Edit the clips in the **Animation** window (double-click the `.hyanim`); saving reloads every animator that plays it.
+- The play state (clip, frame, time) isn't saved: a loaded scene and the play copy start fresh.
+- TODO(assets): `Animations` becomes an `AssetHandle` with the asset system.
 
 ### CameraComponent
 
@@ -227,7 +248,7 @@ A script bound to the editor scene is created and run only in play copies. The b
 - No system scheduler: the order is fixed by hand (`OnUpdateRuntime` → `OnUpdateEditor` → application systems → render submission, E5).
 - One component list only for play mode (`CopyableComponents`). Saving (`EntitySerializer`) and the inspector still list components by hand (E4).
 - Raw registry entities (made with `registry.create()` instead of `CreateEntity`, like the galaxy stars) have no Tag or ID: they aren't listed, saved or copied on Play. The application copies its own if it needs to.
-- Sprites have no draw order beyond registry order.
+- Sprite sheets: select the image in the Project window and set **Sprite Mode** to Multiple in the Inspector, then slice it in the **Sprite Editor**. Animations: right-click the sheet > **Create Sprite Animation**, then edit the clips in the **Animation** window.
 - Sprite textures are referenced by file path until the asset system: a texture whose file is missing when the scene loads is logged, the sprite draws untextured, and saving the scene drops the reference. Every texture is sampled linear + repeat (no nearest filtering for pixel art yet; it becomes an import setting).
 - Each window that shows the scene submits all its sprites again (two windows = twice the work).
 
