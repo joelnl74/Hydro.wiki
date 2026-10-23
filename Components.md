@@ -78,7 +78,7 @@ Engine components live in `Hydro/src/Hydro/Scene/Components/Components.h`, excep
 - **Saved** as `Texture: Textures/player.png`, relative to the project's asset folder (absolute if the file is outside it). Keep textures inside the asset folder so the project can move.
 - Any number of different textures per frame: one draw call takes 32 (one is the white texture), and the renderer starts another draw call when it needs more ("texture flushes" in Stats).
 - **Sprite sheets.** A texture whose `<image>.hymeta` says `SpriteMode: Multiple` is a sheet of named sprites ([Architecture](Architecture#sprite-sheets-and-import-settings)). The inspector then shows a **Sprite** dropdown instead of Tiling; the quad is placed by the sprite's pivot (feet for characters) and keeps the transform's scale (set it to the sprite's size in units). Saved as `Sprite: Farmer_Down_0` (by name, so re-slicing keeps it) plus `SpriteIndex` as the fallback.
-- TODO(assets): `Texture` becomes an `AssetHandle` once the asset system exists ([Architecture](Architecture#planned-asset-system)); scenes saved now keep loading.
+- TODO(assets): `Texture` becomes an `AssetHandle` once the asset system exists ([Architecture](Architecture#asset-system)); scenes saved now keep loading.
 - No depth test: sprites are drawn from low to high `SortOrder`, then lower Z first, then in the order the scene stores them.
 
 ### SpriteAnimatorComponent

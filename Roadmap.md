@@ -1,6 +1,6 @@
 # Roadmap
 
-Next steps for the scene, ECS, editor, rendering, 2D, animation, core systems, runtime, assets, physics, audio and runtime UI, with status as of October 20, 2026. New work follows the [Coding conventions](Coding-Conventions).
+Next steps for the scene, ECS, editor, rendering, 2D, animation, core systems, runtime, assets, physics, audio and runtime UI, with status as of October 24, 2026. New work follows the [Coding conventions](Coding-Conventions).
 
 ## Recommended next steps
 
@@ -20,7 +20,7 @@ Updated October 20, 2026, now that RAII and the deletion queue (A3, A4) are in. 
 
 ### Next: builds on the above
 
-7. **Asset system (AS1–AS5).** `AssetHandle`, registry and `AssetManager`. This unblocks most of what follows: texture import settings (D5), sprite sheets and atlases (D3), materials (R11), meshes (AS6, R9), fonts (U1) and audio clips (AU2). Steps on [Architecture](Architecture#planned-asset-system).
+7. **Asset system (AS1–AS5).** `AssetHandle`, registry and `AssetManager`. Started (Oct 24, 2026): every texture, scene, prefab and sprite animation set has a handle, and sprites and animators already reference their texture and `.hyanim` by handle in scenes; loading through the manager is next. This unblocks most of what follows: texture import settings (D5), sprite sheets and atlases (D3), materials (R11), meshes (AS6, R9), fonts (U1) and audio clips (AU2). Steps on [Architecture](Architecture#asset-system).
 8. **2D shapes and debug lines (D2, R5).** Lines, circles and rect outlines in `Renderer2D`. Physics debug draw, the editor grid and gizmo outlines all use them.
 9. **`SystemContext` and stages (A5), then 2D physics (P1–P7).** Box2D behind `PhysicsEngine` + `PhysicsScene`, with a fixed timestep.
 10. **Sprite sheets, then 2D animation (D3, D4, D6, D7).** Sheets as a texture sprite mode, `.hyanim` clips, `SpriteAnimatorComponent`, the texture import panel, the Sprite Editor and the Animation window are in (Oct 23, 2026, on file paths until the asset system). Left: delivering animation events (AN6), then an animator state machine that 3D reuses later (AN5).
@@ -424,9 +424,9 @@ A third project next to `Hydro` and `Oxygen`: the game as players run it. It lin
 
 | ID | Item | Status |
 | --- | --- | --- |
-| AS1 | `AssetManager` subsystem (after `Renderer`): `AssetHandle` (UUID), load/unload, reference counting, per-type importers | Open |
-| AS2 | Asset registry file per project (handle → path, type, import settings), so moving a file keeps references | Open |
-| AS3 | Asset types: texture, font, sound, scene, prefab, shader; components reference assets by handle (sprite texture, text font, audio clip) | Open. Interim (Oct 20, 2026): `Texture2D` exists and sprites hold a `Ref<Texture2D>` saved as a path, marked `TODO(assets)` |
+| AS1 | `AssetManager` subsystem (after `Renderer`): `AssetHandle` (UUID), load/unload, reference counting, per-type importers | Partly (Oct 24, 2026): `AssetManager`, `AssetHandle`, `Asset` base, scan; loading, unloading and importers next |
+| AS2 | Asset registry file per project (handle → path, type, import settings), so moving a file keeps references | Done (Oct 24, 2026), as files + sidecars: scenes and prefabs keep their handle in their first line, images in `<file>.hymeta`; the registry is rebuilt by scanning, so moves in Explorer keep references |
+| AS3 | Asset types: texture, font, sound, scene, prefab, shader; components reference assets by handle (sprite texture, text font, audio clip) | Partly (Oct 24, 2026): sprite textures and animation sets are saved by handle (`TextureHandle` / `AnimationsHandle`, path kept as fallback); components still hold a `Ref<>`, marked `TODO(assets)` |
 | AS4 | Hot reload for every asset type through `FileWatcher` (shaders already reload) | Partly: shaders |
 | AS5 | Editor: Project window thumbnails, drag assets onto component fields, import settings in the inspector | Partly: drag prefabs and scenes; drag images onto a sprite's texture field (by path) |
 | AS6 | **Model import**: glTF 2.0 with [fastgltf](https://github.com/spnda/fastgltf) (or [cgltf](https://github.com/jkuhlmann/cgltf)) as the main format; FBX with [ufbx](https://github.com/ufbx/ufbx) (single file, MIT) or [Assimp](https://github.com/assimp/assimp) (many formats, heavy); OBJ through the vendored tinyobjloader. Produces mesh, material, texture, skeleton and animation assets as sub-assets of the model file, with import settings (scale, axis conversion, tangents) | Open |
@@ -435,14 +435,16 @@ A third project next to `Hydro` and `Oxygen`: the game as players run it. It lin
 
 ### Tasks
 
-Recommended order; the reasons and details are on [Architecture](Architecture#planned-asset-system). Code that references a texture today is marked `TODO(assets)` (search for it).
+Recommended order; the reasons and details are on [Architecture](Architecture#asset-system). Code that references a texture today is marked `TODO(assets)` (search for it).
 
 - [x] `Texture2D` resource from `ImageSpecification` + `TextureProperties` on VMA; `Texture2D::LoadFromFile` (stb_image), shared by file while alive (Oct 20, 2026)
 - [x] Interim: `SpriteRendererComponent::Texture` is a `Ref<Texture2D>`, saved as a path relative to the asset folder; inspector field and drag from the Project window (Oct 20, 2026)
-- [ ] `AssetHandle` (`UUID`) and `AssetType` enum in `Asset/Asset.h`; `Asset` base with `GetType()`; `Texture2D` derives from it
-- [ ] `AssetRegistry` file per project (`Assets/AssetRegistry.hyr`, YAML): handle → relative path, type, import settings (texture: filter, wrap, sRGB); rebuilt by scanning the asset folder when the project opens, existing files keep their handle
-- [ ] `AssetManager` subsystem after `Renderer` (`Init`/`Shutdown` from `Application`; the application tells it which project opened): `GetAsset<T>(handle)` → `Ref<T>` (loaded on first use, cached), `ImportAsset(path)` → handle, `IsAssetHandleValid`; takes over `LoadFromFile`'s sharing. Update [Subsystems](Subsystems)
+- [x] `AssetHandle` (`UUID`) and `AssetType` enum in `Asset/Asset.h`; `Asset` base with `GetType()`; `Texture2D` derives from it (Oct 24, 2026)
+- [x] Asset registry, decided differently (Oct 24, 2026): handles stored in the files (`Handle:` first line of scenes and prefabs, `<image>.hymeta` sidecars) instead of one `AssetRegistry.hyr`; `AssetRegistry` in memory, rebuilt by scanning at project open and when the Project window's folder changes; copies get a new handle, missing files keep theirs
+- [x] `AssetManager` subsystem after `Renderer`: `Init`/`Shutdown` from `Application`, `OnProjectOpened(assetDirectory)` / `OnProjectClosed` from the editor, `Rescan`, `ImportAsset` (scene and prefab saving use it), `FindHandle`, `GetMetadata`, `IsAssetHandleValid` (Oct 24, 2026)
+- [ ] Texture slice: `GetAsset<T>(handle)` (synchronous; scene loading and the editor only) and `GetLoadedAsset<T>(handle)` (no disk access; the only one render code calls); `TextureImporter` (stb_image → pixels + `ImageSpecification`); strong cache until the project closes; takes over `LoadFromFile`'s sharing; import settings in the image's `.hymeta`; load state per asset (loaded, missing, failed, wrong type)
 - [ ] Importers: texture (stb_image → `Texture2D`), scene, prefab; later font and audio clip
+- [x] Scenes and `.hyanim` files save texture / animation set handles next to the path and load by handle first, so renames and moves are followed (Oct 24, 2026)
 - [ ] `SpriteRendererComponent::Texture` becomes `AssetHandle`; `SceneRenderer` resolves it (null → white); `EntitySerializer` saves the handle, still reads old `Texture: <path>` keys (imports the file), and stops including `Project.h`
 - [ ] Project window: registered assets with thumbnails (ImGui texture per `Texture2D`), drag handles; texture import settings in the inspector (nearest filtering for pixel art)
 - [ ] Hot reload: `FileWatcher` per loaded file → re-import into the same handle; old images freed through the deletion queue (A3)
