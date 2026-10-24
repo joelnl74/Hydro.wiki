@@ -1,6 +1,7 @@
 # Subsystems: startup, shutdown and naming
 
-> Mirrors [`docs/Subsystems.md`](https://github.com/joelnl74/Hydro/blob/main/docs/Subsystems.md) in the repository, which is the source of truth.
+> Mirrors [`docs/Subsystems.md`](https://github.com/joelnl74/Hydro/blob/main/docs/Subsystems.md) in the repository, which is the source of truth. Updated October 25, 2026.
+
 
 Every engine-wide service in Hydro (logging, time, events, the window, the renderer, and later audio, scripting and assets) is a **subsystem**. Subsystems are started and stopped explicitly, in one place, in a fixed order. Nothing important happens in a constructor or destructor, so the order is always visible in the code and never depends on when C++ happens to destroy a static or a member.
 
@@ -56,8 +57,9 @@ delete app;                                           // destructor: no engine w
 | 4 | `Window::Create()`, then `Window::Init(spec.MainWindow)` | Events (window callbacks post events) | `Window::Shutdown()`, then the `Scope` is reset |
 | 5 | `Renderer::Init(window)` | Window (surface) | `Renderer::Shutdown()` |
 | 6 | `AssetManager::Init()` | Renderer (it creates the GPU textures); empty until the application calls `OnProjectOpened` | `AssetManager::Shutdown()`, after the layers are detached |
-| 7 | Push `ImGuiLayer` as an overlay (`OnAttach`) | Renderer, Window | `Renderer::WaitIdle()`, then `LayerStack::Clear()` detaches and deletes every layer, top-most first |
-| 8 | Client `OnInit()` (pushes the application's layers) | everything above | Client `OnShutdown()`, first, while everything is alive |
+| 7 | `PhysicsEngine::Init()` | — (it sits after `AssetManager` because colliders will come from scenes and assets) | `PhysicsEngine::Shutdown()`, after the layers are detached: scenes own their physics worlds and are gone by then |
+| 8 | Push `ImGuiLayer` as an overlay (`OnAttach`) | Renderer, Window | `Renderer::WaitIdle()`, then `LayerStack::Clear()` detaches and deletes every layer, top-most first |
+| 9 | Client `OnInit()` (pushes the application's layers) | everything above | Client `OnShutdown()`, first, while everything is alive |
 
 Inside `Renderer::Init`, and reversed in `Renderer::Shutdown`:
 
@@ -107,7 +109,7 @@ And:
 - **Platform implementations** are `<Platform><Name>`: `WindowsWindow`, `VulkanRendererContext`, `VulkanAllocator`. Engine code talks to the platform-free name.
 - **Configuration** follows [Resource creation](Resource-Creation#naming): `<Name>Specification` passed to `Init` (`WindowSpecification`, `ApplicationSpecification`) and fixed for the subsystem's lifetime; `<Name>Settings` for live options changed while running through `Get<...>Settings` / `Set<...>Settings` (`RendererSettings`); `<Name>Config` only for what is saved to disk (`ProjectConfig`, which holds a `RendererSettings`).
 - **Capabilities** a subsystem discovers at `Init` (what the hardware supports) are `<Name>Capabilities` (`RendererCapabilities`), read-only.
-- **Per-scene counterparts** of a subsystem take the `Scene` prefix or suffix (`SceneRenderer` submits one scene to the `Renderer`; a future `PhysicsScene` would be one scene's world inside the `PhysicsEngine`). They are owned by a layer or scene, not by `Application`.
+- **Per-scene counterparts** of a subsystem take the `Scene` prefix or suffix (`SceneRenderer` submits one scene to the `Renderer`; `PhysicsScene` is one scene's Box2D world, hosted by the `PhysicsEngine`). They are owned by a layer or scene, not by `Application`.
 
 ### Names we checked
 
@@ -126,6 +128,7 @@ Every current name was checked against the table. Only one changed:
 | `ScriptRegistry` | New, not a subsystem | A name → script lookup table. It has no lifecycle or OS/GPU resources (a function-local static, filled before scenes load), so it isn't a `Manager` subsystem; becomes part of a `ScriptEngine` if one is added |
 | `Texture2D` | New, a resource (Oct 20, 2026) | A texture sprites are drawn with, made from `ImageSpecification` + `TextureProperties`; `LoadFromFile` shares textures by file until the `AssetManager` takes that over. Named for what it is, like `RenderView` |
 | `AssetHandle` | New (Oct 24, 2026), a value | `using AssetHandle = UUID;`: names an asset file across renames and moves; components will hold one instead of a `Ref<Texture2D>` |
+| `PhysicsEngine` | New (Oct 24, 2026), a subsystem | Runtime-style (`Engine`): it hosts the Box2D physics library. Position 7, after `AssetManager`. The simulation is per scene (`PhysicsScene`), not here |
 | `AssetManager` | New (Oct 24, 2026), a subsystem | Registry-style (`Manager`): others look assets up by handle. Position 6, after `Renderer` |
 | `AssetRegistry` | New, data | The handle ↔ path table the manager holds; not a subsystem and not a `Manager` (no lifecycle), rebuilt by scanning |
 | `AssetMetadata`, `AssetScanInfo` | New, plain structs | What is known about one asset; what a scan found (`Info` = output, see [Resource creation](Resource-Creation#naming)) |
@@ -153,7 +156,7 @@ Every current name was checked against the table. Only one changed:
 | Assets | `AssetManager` | Started (Oct 24, 2026): handles, registry, scan, texture loading and cache, components and the project's start scene by handle, move / delete that keep handles ([Asset system](Architecture#asset-system)) | 6, after `Renderer` (GPU assets need the device) |
 | Audio | `AudioEngine` | Planned | after `AssetManager` |
 | Scripting | `ScriptEngine` | Planned | after `AssetManager`, before the client's `OnInit` |
-| Physics | `PhysicsEngine` (per scene: `PhysicsScene`) | Planned | after `ScriptEngine` |
+| Physics | `PhysicsEngine` (per scene: `PhysicsScene`) | Started (Oct 24, 2026): Box2D v3.1.1 linked, assert hook, length unit, a Debug-build self test. Each runtime scene owns a `PhysicsScene` that steps at a fixed 60 Hz and delivers collision and trigger events to scripts | after `AssetManager` (there is no `ScriptEngine` yet) |
 
 ## Adding a subsystem
 

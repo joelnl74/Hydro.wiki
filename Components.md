@@ -1,6 +1,6 @@
 # Components
 
-Every engine component, what it's for, which systems use it, and how to write native scripts. For the rules behind them (components are data, behaviour lives in systems, frame order), see [Scene, ECS and systems](Scene-and-ECS). This page lives only in the wiki; it describes the code as of October 24, 2026.
+Every engine component, what it's for, which systems use it, and how to attach native scripts. For the rules behind them (components are data, behaviour lives in systems, frame order), see [Scene, ECS and systems](Scene-and-ECS). For writing scripts (lifecycle, every hook, what a script may call) see [Scriptable entity](Scriptable-Entity). This page lives only in the wiki; it describes the code as of October 25, 2026.
 
 Engine components live in `Hydro/src/Hydro/Scene/Components/Components.h`, except `NativeScriptComponent`, which is in `Scene/ScriptableEntity.h`.
 
@@ -11,21 +11,25 @@ Engine components live in `Hydro/src/Hydro/Scene/Components/Components.h`, excep
 | `TagComponent` | The entity's name | Yes | Yes | Name field at the top |
 | `IDComponent` | The entity's `UUID` | Yes | Yes (same UUID) | Shown read-only |
 | `TransformComponent` | Position, rotation, scale | Yes | Yes | Yes |
-| `SpriteRendererComponent` | A coloured, optionally textured quad; a sprite of a sheet | Yes (texture as a file path, sprite by name) | Yes (shares the texture) | Yes: colour, texture (pick or drop), tiling or sprite, flip |
-| `SpriteAnimatorComponent` | Plays named clips on the sprite | Yes (`.hyanim` path, start clip, play on start, speed; not the play state) | Yes (shares the set; play state starts fresh) | Yes: animations (pick or drop), start clip, play on start, speed |
+| `SpriteRendererComponent` | A coloured, optionally textured quad; a sprite of a sheet | Yes (texture by handle, sprite by name) | Yes (shares the texture) | Yes: colour, texture (pick or drop), tiling or sprite, flip |
+| `SpriteAnimatorComponent` | Plays named clips on the sprite | Yes (`.hyanim` handle, start clip, play on start, speed; not the play state) | Yes (shares the set; play state starts fresh) | Yes: animations (pick or drop), start clip, play on start, speed |
 | `CameraComponent` | A camera the game can look through | Yes | Yes | Yes |
 | `Light2DComponent` | A 2D light: global (ambient) or point | Yes | Yes | Yes: type, colour, intensity, radius |
 | `Shadow2DComponent` | A soft blob shadow under the entity | Yes | Yes | Yes: offset, size, strength |
+| `Rigidbody2DComponent` | Makes the entity a Box2D body (static, dynamic or kinematic) | Yes | Yes | Yes: type, fixed rotation, bullet, gravity scale, damping |
+| `BoxCollider2DComponent` | A rectangle that collides or senses overlaps | Yes | Yes | Yes: offset, size, material, sensor |
+| `CircleCollider2DComponent` | A circle that collides or senses overlaps | Yes | Yes | Yes: offset, radius, material, sensor |
 | `NativeScriptComponent` | C++ scripts attached to the entity | Yes, by registered name | Bindings only (new instances) | Yes: list, remove, **Add Script** |
 
-"Copied on Play" means `Scene::Copy` takes it into the runtime scene (the `CopyableComponents` list, plus Tag, ID and script bindings).
+"Copied on Play" means `Scene::Copy` takes it into the runtime scene (the `CopyableComponents` list, plus Tag, ID and script bindings). `DuplicateEntity` uses the same list.
 
 ## Which systems use what
 
 | System | Runs in | Reads | Writes |
 | --- | --- | --- | --- |
-| Native scripts | `Scene::OnUpdateRuntime` (play mode only) | `NativeScriptComponent` | Whatever the scripts touch |
-| Sprite animation | `UpdateSpriteAnimations`, `Scene::OnUpdateRuntime` after the scripts (play mode only) | `SpriteAnimatorComponent` | `SpriteAnimatorComponent` (play state), `SpriteRendererComponent` (`Texture`, `SpriteIndex`, `FlipX`) |
+| Native scripts | `Scene::OnUpdateRuntime`, stage 1 (play mode only) | `NativeScriptComponent` | Whatever the scripts touch |
+| Physics | `Scene::OnUpdateRuntime`, stage 2: `PhysicsScene::Step` at a fixed 60 Hz, then `DispatchPhysicsEvents` | `Rigidbody2DComponent`, the colliders, `TransformComponent` | `TransformComponent` of dynamic bodies; the collision and trigger hooks of scripts |
+| Sprite animation | `UpdateSpriteAnimations`, `Scene::OnUpdateRuntime` stage 3, after physics (play mode only) | `SpriteAnimatorComponent` | `SpriteAnimatorComponent` (play state), `SpriteRendererComponent` (`Texture`, `SpriteIndex`, `FlipX`) |
 | Engine systems | `Scene::OnUpdateEditor` (also called at runtime) | — | — (none yet; transform propagation goes here) |
 | Primary camera lookup | `Scene::GetPrimaryCameraEntity` | `CameraComponent` | — |
 | Sprite submission | `SceneRenderer::SubmitSprites` (from `RenderEditor` / `RenderRuntime`) | `TransformComponent` + `SpriteRendererComponent` | `Renderer2D` (textured quads) |
@@ -140,6 +144,27 @@ Engine components live in `Hydro/src/Hydro/Scene/Components/Components.h`, excep
 - A blob that grounds the sprite, not a cast shadow: it does not move with the lights and sprites do not shadow each other. It darkens whatever light reaches that spot, ambient included.
 - Only shows in lit views (the scene needs a Light 2D), and **Render Settings > Lighting > Shadows** must be on. The softness curve is `assets/shaders/shadow.frag`, hot reloaded.
 
+### Rigidbody2DComponent and the colliders
+
+| `Rigidbody2DComponent` | Default | Meaning |
+| --- | --- | --- |
+| `Type` | `Dynamic` | `Static` never moves; `Dynamic` is moved by the simulation; `Kinematic` is moved by the game (velocity or by writing its transform), pushes dynamic bodies, is not pushed |
+| `FixedRotation` | `false` | Collisions never turn it |
+| `IsBullet` | `false` | Continuous collision for fast small bodies |
+| `GravityScale` | `1` | Top-down games use `0` |
+| `LinearDamping`, `AngularDamping` | `0` | Slow movement and turning over time; top-down bodies use a high linear damping (8 to 10) so they stop quickly |
+
+| Collider | Fields | Meaning |
+| --- | --- | --- |
+| `BoxCollider2DComponent` | `Offset`, `Size`, `Material`, `IsSensor` | A rectangle in the entity's local space; offset and size are multiplied by the entity's X/Y scale when the body is made |
+| `CircleCollider2DComponent` | `Offset`, `Radius`, `Material`, `IsSensor` | A circle; the larger of the X and Y scales multiplies it |
+| `PhysicsMaterial2D` | `Density` (1), `Friction` (0.3), `Restitution` (0) | Shared by both colliders |
+
+- An entity with a collider and no rigidbody is a **static** body. A **sensor** detects overlaps (trigger events) but nothing bounces off it.
+- The bodies live in a Box2D world made when the game starts (`Scene::OnRuntimeStart`; `PhysicsScene`), stepped at 60 Hz. Components are read **once**, when the body is made: changing a collider or body field during play does not change the live body. Entities spawned during play get a body at the start of the next physics step.
+- Dynamic bodies are moved by the simulation: set their velocity (`Physics2D::SetLinearVelocity`), don't write their transform. Static bodies are never synced from the transform.
+- Collision and trigger events reach scripts as `OnCollisionEnter/Exit` and `OnTriggerEnter/Exit` ([Scriptable entity](Scriptable-Entity#every-function-you-can-override)). See [Test bed](Test-Bed#collision-layout) for how the village uses them, and turn on **Overlays > Collider Outlines** in the Editor window to see the shapes.
+
 ### NativeScriptComponent
 
 A list of C++ scripts for one entity. Each entry holds its registered name, a factory function and, once the game runs, the script instance (on the heap). Saved as `NativeScriptComponent: { Scripts: [Spin, Bob] }`. See [Native scripts](#native-scripts) below.
@@ -242,21 +267,7 @@ To remove scripts in code use `Scene::RemoveScript(entity, index)` or `Scene::Re
 
 ### When scripts run
 
-| Moment | What happens |
-| --- | --- |
-| Bind | Only the factory is stored. Nothing runs |
-| First `Scene::OnUpdateRuntime` | Each script is created (`new`), gets its `Entity`, then `OnCreate` runs, then `OnUpdate` |
-| Every later runtime frame | `OnUpdate(deltaTime)` |
-| `Scene::DestroyEntity` | `OnDestroy` for that entity's scripts, then the entity goes |
-| The scene is destroyed | `OnDestroy` for every script |
-
-In Oxygen this means scripts run **only in play mode**:
-
-- **Play** copies the scene. The copy gets the script bindings but not the instances, so every script starts fresh with `OnCreate`.
-- **Pause** stops calling `OnUpdate`. **Step** runs one frame.
-- **Stop** destroys the copy, so every script gets `OnDestroy`. The editor scene's entities were never touched.
-
-A script bound to the editor scene is created and run only in play copies. The bindings in the editor scene itself never get instances.
+Scripts are created on the first runtime update and run in stage 1 of `Scene::OnUpdateRuntime`, before physics. The full lifecycle (creation, update order, destruction, which hooks fire when, and what is safe to call from them) is on [Scriptable entity](Scriptable-Entity). In Oxygen, scripts run **only in play mode**: Play copies the scene (bindings, not instances), Pause stops `OnUpdate`, Step runs one frame, Stop destroys the copy and every script gets `OnDestroy`.
 
 ## Limitations (for now)
 
@@ -265,20 +276,20 @@ A script bound to the editor scene is created and run only in play copies. The b
 - **Compiled in.** Scripts are C++ built into the application and registered in code. There's no separate game module, so changing a script means rebuilding and restarting the editor (see [Where scripts go next](#where-scripts-go-next)).
 - **No script fields.** A script's own variables (like `m_Speed`) aren't shown in the inspector or saved; each instance starts with its defaults.
 - **Once per entity in the editor.** The inspector won't add the same script twice to one entity (code can).
-- **No structural changes in callbacks.** Don't add or remove `NativeScriptComponent`s (and avoid destroying entities) from inside `OnCreate`/`OnUpdate`: the script system is iterating over them ([#40](https://github.com/joelnl74/Hydro/issues/40)). Collect what to change and do it after the scene update.
-- **Few helpers.** `ScriptableEntity` has `GetComponent` and `GetEntity` only; there's no input, `FindEntity` or `Destroy` helper yet.
+- **Structural changes are deferred.** `DestroyEntity`, `RemoveScript` and `RemoveScripts` called from a script take effect at the end of the stage, so a script can destroy its own entity; entities spawned in a callback start next frame ([Scriptable entity](Scriptable-Entity#safe-structural-changes)).
+- **Few helpers.** No `FindEntity` by name, no timers or coroutines, no per-step hook, no raycasts. Full list: [Scriptable entity](Scriptable-Entity#not-there-yet).
 
 **ECS**
 
-- `Scene::m_Registry` is public and the editor reads it directly; there's no `GetEntityByUUID` and no `View<Ts...>()` wrapper yet (Roadmap S1).
+- `Scene::m_Registry` is public and the editor and scripts read it directly; no `View<Ts...>()` wrapper yet (Roadmap S1). `Scene::GetEntityByUUID` exists.
 - No parent/child hierarchy or cached world matrix (S3, E4).
-- `Entity` doesn't check that its handle is valid or that a component exists before `GetComponent` (E6); a stale `Entity` crashes.
+- `Entity` asserts that the handle is valid and the component exists, and has `IsValid()` for entities that may be gone.
 - Old EnTT version (`has`, `each`); the upgrade is Roadmap E2.
-- No system scheduler: the order is fixed by hand (`OnUpdateRuntime` → `OnUpdateEditor` → application systems → render submission, E5).
+- No registered scheduler: `SystemContext` and the numbered stages (scripts, physics, sprite animation, transforms) are fixed in `Scene::OnUpdateRuntime`; applications can't add stages yet (E5).
 - One component list only for play mode (`CopyableComponents`). Saving (`EntitySerializer`) and the inspector still list components by hand (E4).
 - Raw registry entities (made with `registry.create()` instead of `CreateEntity`, like the galaxy stars) have no Tag or ID: they aren't listed, saved or copied on Play. The application copies its own if it needs to.
 - Sprite sheets: select the image in the Project window and set **Sprite Mode** to Multiple in the Inspector, then slice it in the **Sprite Editor**. Animations: right-click the sheet > **Create Sprite Animation**, then edit the clips in the **Animation** window.
-- Sprite textures are referenced by file path until the asset system: a texture whose file is missing when the scene loads is logged, the sprite draws untextured, and saving the scene drops the reference. Every texture is sampled linear + repeat (no nearest filtering for pixel art yet; it becomes an import setting).
+- Sprite textures and animation sets are referenced by `AssetHandle` (saved as `TextureHandle` / `AnimationsHandle`); an old path key is still read. A missing asset draws untextured and keeps its handle. Textures load synchronously and stay cached until the project closes.
 - Each window that shows the scene submits all its sprites again (two windows = twice the work).
 - **2D lighting** lights the whole view: there is no unlit layer or emissive sprite, no normal maps and no spot or freeform lights. Shadows are blobs only (`Shadow2DComponent`); nothing is cast from tiles, walls or other sprites (Roadmap D1).
 

@@ -1,6 +1,7 @@
 # Resource creation
 
-> Mirrors [`docs/ResourceCreation.md`](https://github.com/joelnl74/Hydro/blob/main/docs/ResourceCreation.md) in the repository, which is the source of truth.
+> Mirrors [`docs/ResourceCreation.md`](https://github.com/joelnl74/Hydro/blob/main/docs/ResourceCreation.md) in the repository, which is the source of truth. Updated October 25, 2026.
+
 
 Every resource in Hydro (an image, a shader, a pipeline, a window, a project) is created from a plain struct that describes it. The struct is filled in, then passed to the constructor. Nothing is configured by calling setters afterwards.
 

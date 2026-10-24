@@ -2,12 +2,14 @@
 
 **Using the engine**
 - [Getting started](Getting-Started)
+- [Test bed (the village)](Test-Bed)
 
 **Architecture**
 - [Architecture](Architecture)
 - [Resource creation](Resource-Creation)
 - [Scene, ECS and systems](Scene-and-ECS)
 - [Components and native scripts](Components)
+- [Scriptable entity and its lifecycle](Scriptable-Entity)
 - [Subsystems: startup, shutdown, naming](Subsystems)
 - [Coding conventions](Coding-Conventions)
 
@@ -15,4 +17,5 @@
 - [Known issues](Known-Issues)
 - [Roadmap](Roadmap)
 - [Missing features](Missing-Features)
+- [Physics plan](Physics-Plan)
 - [Code review, Oct 2026](Code-Review-2026-10)
