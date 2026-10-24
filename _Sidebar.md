@@ -14,4 +14,5 @@
 **Project status**
 - [Known issues](Known-Issues)
 - [Roadmap](Roadmap)
+- [Missing features](Missing-Features)
 - [Code review, Oct 2026](Code-Review-2026-10)

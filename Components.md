@@ -1,6 +1,6 @@
 # Components
 
-Every engine component, what it's for, which systems use it, and how to write native scripts. For the rules behind them (components are data, behaviour lives in systems, frame order), see [Scene, ECS and systems](Scene-and-ECS). This page lives only in the wiki; it describes the code as of October 20, 2026.
+Every engine component, what it's for, which systems use it, and how to write native scripts. For the rules behind them (components are data, behaviour lives in systems, frame order), see [Scene, ECS and systems](Scene-and-ECS). This page lives only in the wiki; it describes the code as of October 24, 2026.
 
 Engine components live in `Hydro/src/Hydro/Scene/Components/Components.h`, except `NativeScriptComponent`, which is in `Scene/ScriptableEntity.h`.
 
@@ -14,6 +14,8 @@ Engine components live in `Hydro/src/Hydro/Scene/Components/Components.h`, excep
 | `SpriteRendererComponent` | A coloured, optionally textured quad; a sprite of a sheet | Yes (texture as a file path, sprite by name) | Yes (shares the texture) | Yes: colour, texture (pick or drop), tiling or sprite, flip |
 | `SpriteAnimatorComponent` | Plays named clips on the sprite | Yes (`.hyanim` path, start clip, play on start, speed; not the play state) | Yes (shares the set; play state starts fresh) | Yes: animations (pick or drop), start clip, play on start, speed |
 | `CameraComponent` | A camera the game can look through | Yes | Yes | Yes |
+| `Light2DComponent` | A 2D light: global (ambient) or point | Yes | Yes | Yes: type, colour, intensity, radius |
+| `Shadow2DComponent` | A soft blob shadow under the entity | Yes | Yes | Yes: offset, size, strength |
 | `NativeScriptComponent` | C++ scripts attached to the entity | Yes, by registered name | Bindings only (new instances) | Yes: list, remove, **Add Script** |
 
 "Copied on Play" means `Scene::Copy` takes it into the runtime scene (the `CopyableComponents` list, plus Tag, ID and script bindings).
@@ -27,6 +29,8 @@ Engine components live in `Hydro/src/Hydro/Scene/Components/Components.h`, excep
 | Engine systems | `Scene::OnUpdateEditor` (also called at runtime) | — | — (none yet; transform propagation goes here) |
 | Primary camera lookup | `Scene::GetPrimaryCameraEntity` | `CameraComponent` | — |
 | Sprite submission | `SceneRenderer::SubmitSprites` (from `RenderEditor` / `RenderRuntime`) | `TransformComponent` + `SpriteRendererComponent` | `Renderer2D` (textured quads) |
+| Light submission | `SceneRenderer::SubmitLights` | `TransformComponent` + `Light2DComponent` | `Renderer2D` (`DrawLight` / `DrawGlobalLight`; a view with a light is drawn lit) |
+| Shadow submission | `SceneRenderer::SubmitShadows` | `TransformComponent` + `Shadow2DComponent` | `Renderer2D` (`DrawShadow`; only shows in lit views) |
 | Game camera | `SceneRenderer::RenderRuntime` | `CameraComponent` + `TransformComponent` of the primary camera | `Renderer2D` (view-projection) |
 | Saving / loading | `EntitySerializer` | Every saved component | Every saved component |
 | Play copy | `Scene::Copy` | `CopyableComponents`, Tag, ID, script bindings | The runtime scene |
@@ -111,6 +115,31 @@ Engine components live in `Hydro/src/Hydro/Scene/Components/Components.h`, excep
 - Ticking **Primary** in the inspector unticks every other camera. In code, keep it to one yourself: `GetPrimaryCameraEntity` returns the first one it finds.
 - The Game window shows the primary camera; the Editor window always uses the editor's own camera. Without a primary camera the Game window says so and draws nothing.
 
+### Light2DComponent
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `Type` | `Point` | `Point` lights the area around the entity; `Global` lights the whole view equally (the ambient colour) |
+| `Color` | white | Linear RGB |
+| `Intensity` | `1` | Multiplies `Color`; above 1 over-brightens, up to 2x the sprite's colour |
+| `Radius` | `5` | Point only: how far the light reaches, in world units |
+
+- A view that gets at least one light is drawn lit: the lights go into a light buffer that is multiplied over the scene. Views without lights are drawn as before. **Render Settings > Lighting** switches it on and off and picks a smooth or banded falloff (the curve is `assets/shaders/light.frag`, hot reloaded).
+- Global lights add up to the ambient colour. With only point lights, everything they don't reach is black, and the editor view is dark too: add a global light.
+- A point light is placed by the entity's transform. Lights are drawn through the camera like sprites, so give the light the Z of the sprites it lights.
+- See [Architecture](Architecture#2d-lighting) for how the passes work.
+
+### Shadow2DComponent
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `Offset` | `(0, 0)` | From the entity's position, in world units (0 suits a sprite whose pivot is at its feet) |
+| `Size` | `(1.5, 0.5)` | Width and height of the ellipse in world units (the transform's scale is not applied) |
+| `Strength` | `0.5` | 0 = none, 1 = black at the centre; it fades to nothing at the edge |
+
+- A blob that grounds the sprite, not a cast shadow: it does not move with the lights and sprites do not shadow each other. It darkens whatever light reaches that spot, ambient included.
+- Only shows in lit views (the scene needs a Light 2D), and **Render Settings > Lighting > Shadows** must be on. The softness curve is `assets/shaders/shadow.frag`, hot reloaded.
+
 ### NativeScriptComponent
 
 A list of C++ scripts for one entity. Each entry holds its registered name, a factory function and, once the game runs, the script instance (on the heap). Saved as `NativeScriptComponent: { Scripts: [Spin, Bob] }`. See [Native scripts](#native-scripts) below.
@@ -192,7 +221,7 @@ A registered script:
 
 Keep names stable: a scene stores the name, so renaming a registration breaks the scenes that use it. A name in a file that isn't registered (say, the script was deleted) is kept, so saving doesn't lose it, but it doesn't run; the inspector shows it in red as "not registered".
 
-Oxygen registers two examples (`Oxygen/src/Scripts/ExampleScripts.h`): **Spin** turns an entity around Z, **Bob** moves it up and down. Add them to a sprite and press Play.
+Oxygen registers these examples (`Oxygen/src/Scripts/ExampleScripts.h`): **Spin** turns an entity around Z, **Bob** moves it up and down, **VillagerWalk** walks a character with WASD or the arrow keys and plays `Walk<Facing>` / `Idle<Facing>` clips, **YSort** sorts a moving sprite by its Y (`SortOrder = round(10 - y)`), and **CameraFollow** (put it on the camera) glides after the entity tagged `Player`. Add them to a sprite and press Play; the `LightingTest` scene uses the last three. `Oxygen/src/Scripts/VillageScripts.h` adds the `StatueVillage` scene's scripts: **VillageYSort** (SortOrder from the feet), **WaypointWalk** (an entity tagged `Walker <Name>` walks a loop through `Waypoint <Name> <n> [Facing] [Seconds]` entities, e.g. `Waypoint Apron 3 Left 3.5` turns left and waits 3.5 s there, and plays `Walk<Facing>` / `Idle<Facing>` for Up, Down, Left and Right), **VillageCamera** (follows the `Player`, stays inside the map, - and = zoom) and **VillageDirector** (1/2/3 day/dusk/night, L lights, H shadows, F flicker, B statue/brazier, [ ] light radius; the status line goes to the Console).
 
 ### Binding a script
 
@@ -251,6 +280,7 @@ A script bound to the editor scene is created and run only in play copies. The b
 - Sprite sheets: select the image in the Project window and set **Sprite Mode** to Multiple in the Inspector, then slice it in the **Sprite Editor**. Animations: right-click the sheet > **Create Sprite Animation**, then edit the clips in the **Animation** window.
 - Sprite textures are referenced by file path until the asset system: a texture whose file is missing when the scene loads is logged, the sprite draws untextured, and saving the scene drops the reference. Every texture is sampled linear + repeat (no nearest filtering for pixel art yet; it becomes an import setting).
 - Each window that shows the scene submits all its sprites again (two windows = twice the work).
+- **2D lighting** lights the whole view: there is no unlit layer or emissive sprite, no normal maps and no spot or freeform lights. Shadows are blobs only (`Shadow2DComponent`); nothing is cast from tiles, walls or other sprites (Roadmap D1).
 
 ## Adding a component
 
