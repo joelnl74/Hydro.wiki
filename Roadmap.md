@@ -15,7 +15,7 @@ The plan for the first 3D renderer is the [3D renderer MVP plan](Renderer-3D-MVP
 2. M1a–M1c `RenderTarget`, dynamic rendering, `RenderView` out of `Renderer2D`, render features and `RenderGraph` v1 with the 2D features ([#115](https://github.com/joelnl74/Hydro/issues/115), RA1, RA2, RA7)
 3. S1 shared-depth spike, the depth feature: a box, Orin and a cut-out tree ([#116](https://github.com/joelnl74/Hydro/issues/116)); stop and fix the depth design if it fails
 4. M1d entity-ID attachment ([#115](https://github.com/joelnl74/Hydro/issues/115)), M2 buffers, push constants and descriptor lifetimes ([#117](https://github.com/joelnl74/Hydro/issues/117), RA3, RA4)
-5. M3 depth-aware sprites, decals and the HUD overlay ([#118](https://github.com/joelnl74/Hydro/issues/118), H3) → M4 meshes and unlit `Renderer3D` ([#119](https://github.com/joelnl74/Hydro/issues/119), R9) → M5 glTF import ([#120](https://github.com/joelnl74/Hydro/issues/120), AS6) → M6 forward lighting ([#121](https://github.com/joelnl74/Hydro/issues/121), R13) → M7 click-to-select and debug ([#122](https://github.com/joelnl74/Hydro/issues/122), ED1, R19)
+5. M3 depth-aware sprites, decals and the HUD overlay ([#118](https://github.com/joelnl74/Hydro/issues/118), H3) → M4a `ShaderLibrary` → M4 meshes, the Standard material and unlit `Renderer3D` → M4b minimal material assets (`.hymat`) ([#119](https://github.com/joelnl74/Hydro/issues/119), R9, R11 slice) → M5 glTF import ([#120](https://github.com/joelnl74/Hydro/issues/120), AS6) → M6 forward lighting ([#121](https://github.com/joelnl74/Hydro/issues/121), R13) → M7 click-to-select and debug ([#122](https://github.com/joelnl74/Hydro/issues/122), ED1, R19)
 
 ### Suggested order for the 2D game track (Oct 25, 2026)
 
@@ -261,7 +261,7 @@ Suggested order: RA10 → RA1 + RA2 (with R3) → RA3 → RA4 + RA5 → RA7 + RA
 - [ ] `VulkanBuffer { Usage, Memory, Size }` replacing the three buffer classes; storage buffers; persistent mapping
 - [ ] `UploadContext`: staging ring, records copies, one submit per frame, signals when done; `VulkanImage`/`Mesh` uploads go through it
 - [ ] Move `RenderView` out of `Renderer2D.cpp`; `Renderer2D` and `Renderer3D` both record into a view
-- [ ] `ShaderLibrary::Load(name, spec)` / `Get(name)`; engine shaders from an engine resources folder (A8); every loaded shader watched for hot reload
+- [ ] `ShaderLibrary::Load(name, spec)` / `Get(name)`; engine shaders from an engine resources folder (A8); every loaded shader watched for hot reload. Partly (Oct 25, 2026, 3D renderer MVP M4a): `VulkanShaderLibrary` with `Load` / `Get` / `ReloadChanged`, every Renderer2D shader on it; the engine shader folder (A8) is still open
 - [ ] `ImGuiLayer::RegisterImage(...)` → `ImTextureID`; `Renderer2D` stops including `imgui_impl_vulkan.h`
 - [ ] Frame graph v1: `RenderGraph::AddPass(name, setup, execute)`; reads/writes; barrier generation; transient targets; dump to the log or an editor window
 - [ ] `VulkanImage`: cube and array images, mip chain; `SamplerCache`

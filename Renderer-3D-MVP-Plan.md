@@ -22,7 +22,7 @@ After each merged step, update this page with what actually shipped and anything
 
 ### Not in this package
 
-Shadows (R14, H6), HDR and post (R16, H7), the frame graph (RA6), the low-resolution world (H8), PBR and IBL (R12, R15), skinned meshes (R20), async uploads (RA5), bindless textures, culling, instancing and LODs (R18), mipmaps and texture compression (R17), the full material asset and editor (R11), FBX, a cooked mesh format (RT8; nothing would read it before the runtime, RT1), and macOS (no MoltenVK path or testing; `dev/mac-support` is not kept in step).
+Shadows (R14, H6), HDR and post (R16, H7), the frame graph (RA6), the low-resolution world (H8), PBR and IBL (R12, R15), skinned meshes (R20), async uploads (RA5), bindless textures, culling, instancing and LODs (R18), mipmaps and texture compression (R17), a full material system (a material editor, shader graphs, several shading models; R11: the MVP has one Standard material and minimal material assets, M4a–M4b), special shaders such as water and foliage sway (H9), FBX, a cooked mesh format (RT8; nothing would read it before the runtime, RT1), and macOS (no MoltenVK path or testing; `dev/mac-support` is not kept in step).
 
 ## Where the code is
 
@@ -193,7 +193,9 @@ S1  Spike: the depth feature; a box, an upright sprite and a cut-out tree   <- s
 M1d Entity-ID feature (Editor view)
 M2  VulkanBuffer, push constants, descriptor lifetimes
 M3  Cut-out and translucent sprites, decal rule, HUD in the overlay feature, shimmer test
-M4  Mesh feature: meshes, built-in shapes, MeshComponent, unlit Renderer3D
+M4a ShaderLibrary: shaders by name, one watcher, hot reload drops only the pipelines that use a shader
+M4  Mesh feature: meshes, built-in shapes, MeshComponent, the Standard material (unlit), Renderer3D
+M4b Minimal material assets (.hymat): shared Standard materials by handle
 M5  Static glTF import (cgltf)
 M6  Forward-lighting feature: directional, point, spot; SceneEnvironment
 M7  Click-to-select, debug-lines feature, labels, stats
@@ -293,7 +295,7 @@ The most important requirement, proven before meshes, buffers and importers are 
 - No readback yet (M7).
 - Done when: a RenderDoc capture shows the right IDs, -1 behind a tree's transparent pixels, sprite IDs in a 2D-preset scene, no IDs from particles; the Game window has no ID attachment; 2D-preset captures still match.
 
-**Status (Oct 25, 2026):** code written in the user's working copy, passes the GCC syntax check and glslang; needs an MSVC build and the RenderDoc check. What it has:
+**Status (Oct 25, 2026): done.** Built in MSVC and checked by the user. The first build showed that two colour attachments with different blend states need the `independentBlend` device feature (`VUID-VkPipelineColorBlendStateCreateInfo-pAttachments-00605`); it is now enabled with the optional features, reported in `RendererCapabilities::IndependentBlend`, and the `EntityID` feature reports an error without it. What it has:
 - The **EntityID** feature (Editor view only; `CreateRenderFeatures(settings, editorView)`) asks for the `R32_SINT` attachment; the graph recreates the target with it. Sprite passes declare `EntityID` among their writes in that view.
 - `QuadVertex::EntityID` (`int32`, -1 = none; `ShaderDataType::Int`), set with `Renderer2D::SetEntityID`; `SceneRenderer` sets each sprite's entity and -1 for emitters and after the sprites. `QuadDraw::Pickable` splits draws where that changes.
 - Shaders: a `flat int` varying, `layout(location = 1) out int` in `fragment.frag` and `sprite_cutout.frag`; the translucent shader discards alpha exactly 0 (colour unchanged), the cut-out shader under 0.5.
@@ -323,6 +325,19 @@ struct BufferSpecification
 - `DescriptorLayoutCache`, a **persistent allocator** for long-lived sets (materials) and a **per-frame allocator** for sets used one frame, reset only when that frame's fence has signalled. A material never keeps a set from the per-frame pools; a reloaded texture updates or replaces its persistent set through the deletion queue.
 - Done when: 2D runs on the new buffers unchanged; the S1 box uses a GPU-only buffer; repeated Play/Stop and hot reload show no descriptor errors.
 
+Split in two (Oct 25, 2026): **M2a** buffers, push constants and the GPU data layout rules; **M2b** the descriptor layout cache and the persistent / per-frame set allocators.
+
+**M2a status (Oct 25, 2026): done.** Built in MSVC and checked by the user (captures, the S1 box, no validation errors). What it has:
+- `Renderer/Buffer.h` (`BufferSpecification`, `BufferUsage`, `BufferMemory`) and `Platform/Vulkan/VulkanBuffer.*`: HostVisible buffers persistently mapped, `SetData` copies and flushes (#62); GpuOnly buffers filled at creation through a staging buffer, a copy and a memory barrier in `SubmitImmediate`. `PerFrameBuffers` / `CreatePerFrameBuffers` for per-frame data.
+- Every user moved over: the views' camera uniforms, quad batches and light vertices (HostVisible, per frame), the quad index buffer and the S1 box's vertices and indices (GpuOnly). `VulkanVertexBuffer`, `VulkanIndexBuffer` and `VulkanUniformBuffer` are deleted; the vertex layout types moved to `VulkanVertexLayout.h`.
+- `Platform/Vulkan/VulkanGPUData.h`: the layout rules (std140 uniforms, std430 storage and push constants, vec4-sized fields), `UniformBufferObject` and `ObjectPushConstants` (transform, entity ID, material index; 80 bytes, for M4) with `static_assert`s on sizes and offsets; `QuadVertex` asserted against its vertex layout. Set 0 = frame / view, set 1 = material (M4), per-object data in push constants.
+
+**M2b status (Oct 25, 2026): done.** Built in MSVC and checked by the user (day, dusk and night captures, Play/Stop, no validation errors). What it has:
+- `Platform/Vulkan/VulkanDescriptors.*`: `VulkanDescriptorAllocator` (Init / Shutdown with the renderer). The **layout cache** (`GetLayout`: one layout per distinct binding list, kept until shutdown); **persistent sets** from growable pools of 64 sets with `FREE_DESCRIPTOR_SET_BIT`, freed one by one through the deletion queue (a live-set count asserts at shutdown that none leaked); **per-frame sets** from pools per frame in flight, reset in `Renderer::BeginFrame` right after the frame's fence.
+- `VulkanDescriptorBuilder` keeps its API but owns no layout or pool any more: layout from the cache, sets from the persistent pools.
+- First per-frame user: the 2D light composite's input set, made every frame for that frame's light buffer image (it replaced a per-view builder). `VulkanPipeline::BindDescriptorSet(cmd, index, VkDescriptorSet)` binds such a set.
+- Materials (M4) will use persistent sets in set 1; a reloaded texture updates or replaces its set through the deletion queue.
+
 ### M3. Depth-aware sprites (H3)
 
 ```cpp
@@ -341,16 +356,63 @@ enum class AlphaMode : uint8_t
 - Camera motion test: slow pan, zoom and projection switch over the S1 area, captured; shimmer and pixel-size changes are written down. Low-resolution rendering stays H8; only a minimal fix if it blocks.
 - Done when: Orin, card houses, trees, decals and the HUD are right in the diorama test; 2D-preset captures match.
 
-### M4. Meshes, built-in shapes, unlit materials (R9, H4)
+**Status (Oct 25, 2026): done.** Built in MSVC and checked by the user in the diorama test: Orin is hidden behind the bench, bushes, inn and trees by depth alone, the trees cover the inn per pixel, and the prompts (HUD sprites) stay on top and undarkened. What it has:
+- `SpriteAlphaMode { Default, Cutout, Translucent }` on `SpriteRendererComponent` (a `Default` value was added so that "missing = the view's DefaultSpriteAlpha" can be stored; saved only when not Default), with an inspector row. Cut-outs: alpha test 0.5, depth test and write, **no blending** (the shader writes alpha 1). Translucent: depth test, no write, blending, in the sort order.
+- **View-depth sorting** (`SpriteSorting = ViewDepth`): flat sprites first (SortOrder, Z), then everything standing back to front by its pivot's distance along the camera's view direction (`CameraBasis::Position` / `Forward`), SortOrder only breaking ties. The SortOrder policy is unchanged.
+- **Decals:** flat sprites (all of them with view-depth sorting) are decals unless marked Cut-out: depth test, no write, a small depth bias towards the camera (`PipelineSpecification::DepthBiasConstant / Slope`, a `Decal` view pipeline kind), drawn before the cut-outs in SortOrder.
+- **HUD:** `SpriteRendererComponent::Overlay` (saved when on, inspector checkbox): `SceneRenderer::SubmitOverlaySprites` draws them in the overlay pass after the unlit particles, in SortOrder, unlit, without depth test, in both presets; they write their entity IDs (overlay draws can be pickable now). The 24 `UI *` sprites of `MVP.hyscene` are marked (by hand: `facing.py` isn't in the repository). This changes the 2D MVP scene on purpose: its prompts and menus are no longer darkened at night.
+- The "view-depth sorting is not implemented" warning is gone; "cut-out sprites need Depth = Shared" stays.
+- Camera motion test (pan, zoom, projection switch over the S1 area): for the user to run and write down; low-resolution rendering stays H8.
+
+### Shaders and materials in the MVP (decided October 25, 2026)
+
+Checked against the Shrine Glade: through phase 2 (blockout) and the lighting of phase 3, every surface is "texture times tint, plus emission, optionally cut out": tiled grass, dirt, stone and cliff rock on the shapes, wood and plaster on the inn and the bridge, emissive glass in the windows and lanterns, cut-out railings and leaves. So the MVP has **one material type, Standard** (unlit in M4, lit in M6, the same material), and no material graph, shading models or PBR. What it does need is workflow: a shader library so new shaders don't each bring their own reload code, and materials that are shared, because the glade uses six to eight surfaces across dozens of shapes. Water (scrolling UVs, depth tint, a shoreline) and foliage sway are H9, after the MVP; the stream stays a flat animated sprite until then. The shader and material system is refined when a scene needs more variants.
+
+### M4a. ShaderLibrary (RA7 part)
+
+- `ShaderLibrary` (Renderer subsystem part, `Init`/`Shutdown` with `Renderer2D`): `Load(name, vertexPath, fragmentPath)` / `Get(name)` returns the compiled shader; names like `"Sprite"`, `"SpriteCutout"`, `"Light"`, `"Shadow"`, `"Composite"`, later `"Mesh"`. One `FileWatcher` per shader, polled in one place.
+- Hot reload: a changed shader is compiled again; when it compiles, every pipeline built from it is rebuilt or dropped from the view pipeline cache (each pipeline records the shader names it uses), the others are kept. A shader that doesn't compile leaves the old one drawing (as today).
+- Renderer2D's six shaders move onto it; their hand-written watchers and reload functions go. The engine shader folder (A8) stays where it is.
+- Done when: editing each shader with hot reload on rebuilds only its pipelines, under validation; captures unchanged.
+
+**Status (Oct 25, 2026):** code written in the user's working copy, passes the GCC syntax check; needs an MSVC build. What it has: `Platform/Vulkan/VulkanShaderLibrary.*` (Init / Shutdown with the renderer; `Load`, `Get`, `ReloadChanged`). Renderer2D's shaders are loaded by name (`Sprite` required at Init, `Light`, `Composite`, `Shadow` optional at Init, `SpriteCutout` and `SpikeBox` on first use); its six members with their own watchers and the two reload helpers are gone. A changed shader rebuilds only its own pipeline and the cached view pipelines of that shader (the cache knows each kind's shader); a wireframe change still rebuilds all. Instead of each pipeline recording its shader names, the view pipeline kind maps to its shader, which is enough while every kind has one shader. Built in MSVC and run by the user before M4 started.
+
+### M4. Meshes, built-in shapes, the Standard material, unlit (R9, H4)
 
 - `Mesh` resource: GPU-only vertex and index buffers, sub-meshes with a material slot each, local bounds. Vertex: position, normal, UV, colour (tangents with normal maps, later).
 - `MeshFactory`: plane, box, ramp, stairs (step count), cylinder; Z-up, metres, consistent winding and normals, UVs in world units so textures tile at the sprites' pixels per unit.
 - `MeshComponent`: a built-in shape (with its sizes) or a mesh asset handle, per-sub-mesh `MaterialData`, `CastShadows` kept for H6. Saved, in `CopyableComponents`, the inspector and **Add Component**.
-- `MaterialData` (inline until R11): albedo handle, optional emissive texture handle, tint, tiling, emission colour and intensity, alpha cut-off, filter (nearest by default). Opaque and cut-out only.
+- `MaterialData`, the **Standard** material's parameters: albedo handle, optional emissive texture handle, tint, tiling, emission colour and intensity, alpha cut-off, filter (nearest by default). Opaque and cut-out only. Inline on the `MeshComponent` in M4; M4b adds material assets.
+- A runtime `Material` built from `MaterialData`: its persistent descriptor set in **set 1** (M2b), its uniform data as a std140 struct with `static_assert`s (M2a). Kept in a cache keyed by the data, so shapes with the same material share one set. A reloaded texture replaces the set through the deletion queue.
 - The **Meshes** feature is on when `RenderFeatureSettings::Meshes` is set (validation error without `Depth = Shared`; a warning when a scene has meshes but the setting is off) and adds the mesh pass at `Opaque`. `Renderer3D` is a part of `Renderer` (`Init`/`Shutdown` from `Renderer::Init`) that adds draws to the view: `BeginScene(view, camera)`, `DrawMesh(mesh, subMesh, material, transform, entityID)`, `EndScene`. `SceneRenderer` submits `MeshComponent`s; draws sorted by pipeline and material, roughly front to back.
 - Unlit first: `albedo * tint + emission`, with the colour rules above. The S1 temporary code is removed.
 - Wireframe when `fillModeNonSolid` is available.
 - Done when: the glade's ledge, stairs, cliff, a house body and the bridge are built from shapes and Orin and the trees intersect them correctly; mesh and draw counts are logged.
+
+**Status (Oct 26, 2026):** code written in the user's working copy, passes the GCC syntax check and glslang; needs an MSVC build and the editor check ([Test bed](TestBed.md#features), the Meshes (M4) row). What it has:
+- `Renderer/Mesh.*` (`MeshVertex` 48 bytes, `SubMesh`, `MeshData`, `Mesh` with GPU-only buffers in `MeshBuffers`, `Platform/Vulkan/VulkanMeshData.h`) and `Renderer/MeshFactory.*` (plane, box, ramp, stairs, cylinder; a test harness found no wrongly wound triangles).
+- `MeshComponent` (shape, size, steps, segments, materials, `CastShadows`) and `MaterialData` in `Components.h`; saved, copied on Play, an inspector **Mesh** section and **Add Component > Mesh**. Mesh asset handles wait for M5.
+- `Renderer3D` rewritten: the Standard material cache (uniform buffer and persistent set 1 per distinct material; a new set when a texture is loaded), the shape cache, its own pipeline cache (attachment layout, entity-ID write, wireframe; dropped when the `Mesh` shader reloads), the Meshes pass at Opaque (`RecordMeshes`, sorted by pipeline, material, front to back), eviction after 120 unused frames, statistics in the Stats window. `PipelineSpecification::DescriptorSetLayouts` lets a pipeline take layouts without sets.
+- `SceneRenderer::SubmitMeshes` in both views; a warning once when a scene has meshes but the Meshes feature or shared depth is off.
+- `mesh.vert` / `mesh.frag` (unlit: `albedo * tint + emission`, alpha cut-off).
+- The S1 spike is gone (`DrawSpikeBox`, the `DepthSpike` feature, the `SpikeBox` pipeline kind, `spike_box.vert/.frag`). Its test area in `MVP.hyscene` became the mesh test: a cobble block, stairs, a dirt ramp and a pillar next to the road and the tree.
+- Not yet: the glade pieces themselves (built in the scene with these shapes once checked), editing more than the material slots the shape has.
+
+### M4b. Minimal material assets
+
+- `AssetType::Material`: a `.hymat` file (YAML) with the `MaterialData` fields and a handle, through the asset registry and `.hymeta` conventions textures use; a project tile; a **New Material** item; inspector editing when it is selected (the fields and texture pickers as in M4).
+- `MeshComponent` takes a material handle per sub-mesh, with inline `MaterialData` as the fallback when there is none. Editing a material asset changes every mesh that uses it at once.
+- M5's importer creates one `.hymat` per glTF material next to the model (stable handles in the model's `.hymeta`), instead of inline data.
+- Not in it: a material editor window, previews, other material types.
+- Done when: one stone material on a ledge, stairs and a cliff changes all three when edited, survives a scene reload and a rename.
+
+**Status (Oct 26, 2026):** M4 was checked in the editor by the user (occlusion against Orin and the tree in both projections, wireframe in both views, 8 mesh draws = 4 per view). M4b code written in the user's working copy, passes the GCC syntax check; needs an MSVC build and the editor check ([Test bed](TestBed.md#features), the Meshes row). What it has:
+- `Renderer/Material.*`: `MaterialData` moved here from `Components.h`, and `MaterialAsset` (`AssetType::Material`, `.hymat`), editable data (`SetData`). `Renderer/MaterialSerializer.*`: the file (handle first, `Material:` with `Type: Standard`) and the fields as YAML, shared with inline slots.
+- The asset layer: the type, its extension, handle in the file, loaded by `AssetManager::GetAsset<MaterialAsset>` with its textures.
+- `MeshComponent::Materials` holds `MeshMaterialSlot`s: an asset handle plus the inline settings as the fallback (scenes from M4 still load: their slot fields are read as the inline settings). `SceneRenderer` resolves the asset with `GetLoadedAsset`.
+- Editor: the mesh slot's **Asset** field (pick or drop a material; the fields then edit the shared asset; X detaches and keeps the look), **Save as Material Asset** (into `Assets/Materials`); a selected `.hymat` is edited in the inspector; edits apply at once and the file is written once no field is active. Project window: **New Material**, swatch tiles (orange strip), drag a material onto the field.
+- Test scene: `Assets/Materials/Cobble.hymat`, used by the mesh test block, stairs and pillar; the ramp keeps an inline material.
+- Not in it (as planned): a material editor window, previews, undo, other material types.
 
 ### M5. Static glTF import (AS6 slice)
 
@@ -378,7 +440,7 @@ struct ImportedModel
 
 - **One model file = one `Mesh` asset = one `MeshComponent`.** The importer flattens the glTF's selected scene (its `scene`, else scene 0; other scenes are reported and ignored) into one `Mesh`: every (node, primitive) pair becomes a sub-mesh, its vertices transformed by the node's world transform and the import conversion, with its own material slot. Each sub-mesh records its source: `SourceNode` (index and name) and `SourcePrimitive`. The `ImportedModel` keeps the whole node tree, so an "import as hierarchy" option (one entity per node, with S3) can be added later without re-reading the file differently. A mesh used by several nodes is duplicated per node (no instancing in the MVP).
 - The axis and unit conversion is one transform applied once; normals use the inverse transpose; a negative determinant flips the winding.
-- Imported: positions, normals, UVs, colours, indices, sub-meshes and material slots, base colour, emissive, alpha mask. `BLEND`, metallic-roughness and unknown extensions log a warning and fall back to what is supported.
+- Imported: positions, normals, UVs, colours, indices, sub-meshes and material slots, base colour, emissive, alpha mask; each glTF material becomes a `.hymat` asset (M4b). `BLEND`, metallic-roughness and unknown extensions log a warning and fall back to what is supported.
 - **Textures.** External image files are ordinary texture assets with their own handles. Embedded images (GLB buffer views, data URIs) are extracted once, **byte for byte in their source format**: the extension comes from the image's `mimeType` (`image/png` → `.png`, `image/jpeg` → `.jpg`), never assumed. Formats `stb_image` can't decode (`KHR_texture_basisu`/KTX2, `EXT_texture_webp`) are reported and the material uses its colour factor. Extracted files go to `<model>.textures/<imageIndex>_<name>.<ext>` next to the model and become normal texture assets.
 - **Stable references:** the model's `.hymeta` records glTF image index → texture handle and material index → slot. A re-import (or a changed GLB) reuses those handles, so materials and scenes keep their references, and a renamed model keeps its folder's handles. When the asset system gets sub-assets, embedded images can become sub-assets of the model (decoded straight from the GLB) with the same handles.
 - Skins, animations and morph targets are ignored with a log line.
@@ -386,6 +448,15 @@ struct ImportedModel
 - `tinyobjloader` is removed (unused). Later, **ufbx** fills the same `ImportedModel` for FBX and OBJ, with skeletons and animation; Assimp and the Autodesk FBX SDK are not used. Until then FBX models are converted to GLB with Blender (a batch script), Godot's FBX2glTF, or UnityGLTF for models whose materials live in a Unity project. Bought models stay out of the public repository (a local, git-ignored folder).
 - Importers are editor-only; a cooked mesh format comes with the runtime (RT8).
 - Done when: a Blender well or shrine with several materials and child nodes imports the right way up and size, looks right, and survives a rename and a scene reload.
+
+**Status (Oct 26, 2026):** M4b was checked in the editor by the user, and M5 with the Shrine Glade too (rendering and import work; the Wisp's battle didn't start because the walking player has no physics body, fixed: `EnemyChase` also starts it on touch distance at the same height). M5 code written in the user's working copy, passes the GCC syntax check; needs an MSVC build and the editor check ([Test bed](TestBed.md#features), the Models row). What it has:
+- cgltf v1.14 vendored (`Hydro/vendor/cgltf`), replacing tinyobjloader in the premake files and `check.sh`.
+- `Renderer/MeshImporter.*`: `ImportedModel` (nodes, meshes and primitives, materials, images; `ImportedImage`, since `ImportedTexture` is the texture importer's), `Import`, `Flatten`, `GetImportTransform`; `Renderer/MeshAssetImport.cpp`: `ImportAsset` (extracted images, a `.hymat` per material, the mapping); `Renderer/MeshImportSerializer.*`: the `.hymeta` `MeshImport` section. `Mesh` is an `Asset` (`AssetType::Mesh`, `.gltf` / `.glb`) with its material slots.
+- `MeshComponent::Model`; slots the component doesn't have use the model's own materials. Saved (`ModelHandle`), imported at scene load.
+- Editor: a Model field on the Mesh component, a slot list named after the model's materials (**Choose materials here** / **Use the model's materials**), the model's import settings with **Apply** in the inspector, cube tiles in the Project window, drop a model into the Editor window.
+- Checked offline with a harness over `Import` + `Flatten` on the Shrine Glade's two models: Z-up, the right size, front towards -Y, 0 wrongly wound triangles (also with the mirrored roof slope, and with generated normals), data-URI and external images.
+- The test scene is new: the **Shrine Glade** (`ShrineGlade.hyscene`, `scripts/shrine_glade/`), the plan's target scene in its first form, with the imported shrine and six stone lanterns among terraces, retaining walls and stairs made of built-in shapes, and the MVP's sprites, characters and interactions. It is the 3D test bed from now on.
+- Not yet: import as hierarchy, a re-import when a `.gltf`'s `.bin` or images change, the Project window's "re-import" for many models.
 
 ### M6. Forward lighting and environment (H5 first slice, R13 part)
 
@@ -400,6 +471,8 @@ struct ImportedModel
 - Stats: active lights, draws, frame time; no clustering until it is needed.
 - Done when: the glade at dusk has a sun, lanterns lighting walls and Orin, a spot's cone on the wall and ground by the inn's door, glowing windows and fog; 2D-preset captures match.
 
+**Status (Oct 26, 2026):** M6 and M7 done together in one pass (the user's choice), in the user's working copy; passes the GCC syntax check and glslang; needs an MSVC build and the editor check ([Test bed](TestBed.md#features), the M6 and M7 rows; the glade is the Shrine Glade, whose door spot light stands in for the inn's). What it has: `Renderer/Lighting.h` (`SceneEnvironment`, `ForwardLight`, `SceneLighting`, `MaxForwardLightsPerView` = 64); `DirectionalLightComponent` and `Light2DType::Spot` (`InnerAngle`, `OuterAngle`), saved, copied, in the inspector; `Scene::GetMainLight`, `Scene::Get/SetEnvironment` (saved as `Environment:` when overridden; Render Settings > Environment (scene)); `SceneRenderer::SubmitForwardLighting`; `Renderer2D::SetSceneLighting` and `UploadLighting` (`FrameLightingUniform` std140 144 bytes at set 0 binding 2, `GPULight` std430 64 bytes in a storage buffer at binding 3, `static_assert`s; nearest 64 kept); lit pipeline variants (`Lit` in the view pipeline key; `fragment_lit.frag`, `sprite_cutout_lit.frag`, `mesh.frag` lit when the view is); `lighting.glsl` and `light_falloff.glsl` (shared with `light.frag`); forward blob shadows as decals; Stats: forward-lit views, lights, dropped. The Shrine Glade builder gives the scene a dusk sun, environment and fog and the door spot light. Checked in the editor by the user (lit dusk scene in the Game view). Fix after the first run: fog was measured from the camera, so the top-down editor view (camera high above) was fogged out; it is now measured from where the camera's view meets the ground (`FogOrigin`), and the glade's dusk was darkened with smaller, brighter lantern pools. Not done: per-light culling or clustering (not needed at 8 lights); spot lights in the light buffer (D1).
+
 ### M7. Editor picking, 3D debug, diagnostics (ED1, R19 part, RA12 part)
 
 - `RenderView::RequestEntityIDReadback(x, y)`: copy one pixel of the ID attachment into a per-frame-in-flight host buffer; read it when that frame's fence has signalled and apply it to the request it belongs to. Each request records its view, the scene and a generation counter (bumped on scene open or close, Play/Stop and a target resize) and the click's pixel; a result is **discarded** when the generation no longer matches or a newer click on the same view came after it. Never blocks.
@@ -408,6 +481,8 @@ struct ImportedModel
 - The **DebugLines** feature (Editor view): depth-tested lines: the selection's bounds, point radius, spot cone, sun direction ([#104](https://github.com/joelnl74/Hydro/issues/104), D21). Debug lines never write IDs.
 - Debug names on every new GPU object, `vkCmdBeginDebugUtilsLabelEXT` per pass, mesh, triangle and draw counts in Stats; GPU timestamps per pass, read without blocking.
 - Done when: clicking a mesh or a sprite selects it in both projections and in a 2D-preset scene, a click made just before Stop or a resize selects nothing instead of a wrong entity, clicking through a tree's leaves or a particle effect selects what is behind, nothing stalls, and a RenderDoc capture has named passes.
+
+**Status (Oct 26, 2026):** done with M6 (see its status). What it has: `RenderView::RequestEntityIDReadback` / `TakeEntityIDResult` / `InvalidateEntityIDRequests` (request and generation stamped per frame-in-flight slot; resize bumps the generation); `Renderer2D::RecordPick` / `ResolvePicks` (one pixel through `VulkanImageReadback`, never waits); Oxygen `EditorLayer::UpdateClickSelection` (press and release under 4 px, not with Alt or during a drag; ImGui image pixels scaled to the view's; invalidated whenever the drawn scene changes); the `DebugLines` feature (Editor view, `RenderStage::Debug`, depth tested with shared depth, never writes IDs) with `Renderer2D::BeginDebugLines` / `DrawLine3D` / `EndDebugLines`, used by `SceneRenderer::SubmitSelectionDebugLines` (mesh bounds, point range circles, spot cone, sun arrow); per-pass labels ("View <name>", then each pass) and timestamps (`ExecuteStage`, `GetPassTimings`, the Stats window's **Passes**); `VK_EXT_debug_utils` enabled whenever available. Not done: debug names on GPU objects (`vkSetDebugUtilsObjectNameEXT`); the mouse position is ImGui's (already DPI-scaled by the backend), so a high-DPI monitor should be checked once.
 
 ## Codebase check (M0, M1, S1)
 
@@ -531,7 +606,9 @@ Label: **3D renderer**.
 | S1. Shared-depth spike | [#116](https://github.com/joelnl74/Hydro/issues/116) |
 | M2. Buffers, push constants, descriptors | [#117](https://github.com/joelnl74/Hydro/issues/117) |
 | M3. Depth-aware sprites, decals, HUD overlay | [#118](https://github.com/joelnl74/Hydro/issues/118) |
-| M4. Meshes and unlit `Renderer3D` | [#119](https://github.com/joelnl74/Hydro/issues/119) |
+| M4a. ShaderLibrary | under [#119](https://github.com/joelnl74/Hydro/issues/119) |
+| M4. Meshes, the Standard material, unlit `Renderer3D` | [#119](https://github.com/joelnl74/Hydro/issues/119) |
+| M4b. Minimal material assets | under [#119](https://github.com/joelnl74/Hydro/issues/119) |
 | M5. Static glTF import | [#120](https://github.com/joelnl74/Hydro/issues/120) |
 | M6. Forward lighting and environment | [#121](https://github.com/joelnl74/Hydro/issues/121) |
 | M7. Picking, debug lines, labels, stats | [#122](https://github.com/joelnl74/Hydro/issues/122) |

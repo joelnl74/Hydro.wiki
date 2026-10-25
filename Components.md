@@ -11,10 +11,12 @@ Engine components live in `Hydro/src/Hydro/Scene/Components/Components.h`, excep
 | `TagComponent` | The entity's name | Yes | Yes | Name field at the top |
 | `IDComponent` | The entity's `UUID` | Yes | Yes (same UUID) | Shown read-only |
 | `TransformComponent` | Position, rotation, scale | Yes | Yes | Yes |
-| `SpriteRendererComponent` | A coloured, optionally textured quad; a sprite of a sheet | Yes (texture by handle, sprite by name) | Yes (shares the texture) | Yes: colour, texture (pick or drop), tiling or sprite, flip |
+| `SpriteRendererComponent` | A coloured, optionally textured quad; a sprite of a sheet | Yes (texture by handle, sprite by name) | Yes (shares the texture) | Yes: colour, texture (pick or drop), tiling or sprite, flip, facing, alpha mode (Default / Cut-out / Translucent: how it draws with shared depth, M3), Overlay (HUD: drawn last, unlit, no depth test) |
 | `SpriteAnimatorComponent` | Plays named clips on the sprite | Yes (`.hyanim` handle, start clip, play on start, speed; not the play state) | Yes (shares the set; play state starts fresh) | Yes: animations (pick or drop), start clip, play on start, speed |
+| `MeshComponent` | A static 3D mesh: a built-in shape with its sizes (M4) or an imported model (`.gltf` / `.glb`, M5), with a Standard material per slot | Yes (model handle, shape, size, steps / segments, material slots: asset handle and inline settings, cast shadows) | Yes (shares the cached mesh and material) | Yes: **Mesh** section with the model field (or the shape, size, steps / segments), the material slots (asset field or **Save as Material Asset**, or the model's own materials), albedo and emissive textures, tint, tiling, emission, alpha cut-off, filter, cast shadows |
 | `CameraComponent` | A camera the game can look through | Yes | Yes | Yes |
-| `Light2DComponent` | A 2D light: global (ambient) or point | Yes | Yes | Yes: type, colour, intensity, radius |
+| `Light2DComponent` | A light: global (ambient), point or spot (spot: forward lighting only) | Yes | Yes | Yes: type, colour, intensity, radius / range, height, spot angles |
+| `DirectionalLightComponent` | The sun of forward lighting (M6), shining along the entity's -Z | Yes (colour, intensity, main light) | Yes | Yes: **Directional Light** section; **Add Component > Directional Light** |
 | `Shadow2DComponent` | A soft blob shadow under the entity | Yes | Yes | Yes: offset, size, strength |
 | `Rigidbody2DComponent` | Makes the entity a Box2D body (static, dynamic or kinematic) | Yes | Yes | Yes: type, fixed rotation, bullet, gravity scale, damping |
 | `BoxCollider2DComponent` | A rectangle that collides or senses overlaps | Yes | Yes | Yes: offset, size, material, sensor |
@@ -35,7 +37,9 @@ Engine components live in `Hydro/src/Hydro/Scene/Components/Components.h`, excep
 | Primary camera lookup | `Scene::GetPrimaryCameraEntity` | `CameraComponent` | — |
 | Sprite submission | `SceneRenderer::SubmitSprites` (from `RenderEditor` / `RenderRuntime`) | `TransformComponent` + `SpriteRendererComponent` | `Renderer2D` (textured quads) |
 | Light submission | `SceneRenderer::SubmitLights` | `TransformComponent` + `Light2DComponent` | `Renderer2D` (`DrawLight` / `DrawGlobalLight`; a view with a light is drawn lit) |
+| Forward lighting (M6) | `SceneRenderer::SubmitForwardLighting` (views with Lighting = Forward) | `TransformComponent` + `Light2DComponent`, the main `DirectionalLightComponent`, the scene's environment | `Renderer2D::SetSceneLighting` (the lit sprite and mesh shaders) |
 | Shadow submission | `SceneRenderer::SubmitShadows` | `TransformComponent` + `Shadow2DComponent` | `Renderer2D` (`DrawShadow`; only shows in lit views) |
+| Mesh submission | `SceneRenderer::SubmitMeshes` (only with the Meshes feature and shared depth) | `TransformComponent` + `MeshComponent` | `Renderer3D` (`DrawMesh` per sub-mesh) |
 | Game camera | `SceneRenderer::RenderRuntime` | `CameraComponent` + `TransformComponent` of the primary camera | `Renderer2D` (view-projection) |
 | Saving / loading | `EntitySerializer` | Every saved component | Every saved component |
 | Play copy | `Scene::Copy` | `CopyableComponents`, Tag, ID, script bindings | The runtime scene |
@@ -124,15 +128,29 @@ Engine components live in `Hydro/src/Hydro/Scene/Components/Components.h`, excep
 
 | Field | Default | Meaning |
 | --- | --- | --- |
-| `Type` | `Point` | `Point` lights the area around the entity; `Global` lights the whole view equally (the ambient colour) |
+| `Type` | `Point` | `Point` lights the area around the entity; `Global` lights the whole view equally (the ambient colour); `Spot` lights a cone (forward lighting only) |
 | `Color` | white | Linear RGB |
 | `Intensity` | `1` | Multiplies `Color`; above 1 over-brightens, up to 2x the sprite's colour |
-| `Radius` | `5` | Point only: how far the light reaches, in world units |
+| `Radius` | `5` | Point and spot: how far the light reaches, in world units (a spot's range) |
+| `Height` | `0` | Point and spot: how far above the entity the light is (a lantern's glass above its post). Forward lighting: along Z; light buffer: up the screen top-down, up the standing sprite with a tilted camera |
+| `InnerAngle`, `OuterAngle` | `20`, `30` | Spot only, degrees from its axis: full light inside the inner angle, none outside the outer one (outer is kept at least inner). It points along the entity's -Z, turned by its rotation |
 
 - A view that gets at least one light is drawn lit: the lights go into a light buffer that is multiplied over the scene. Views without lights are drawn as before. **Render Settings > Lighting** switches it on and off and picks a smooth or banded falloff (the curve is `assets/shaders/light.frag`, hot reloaded).
 - Global lights add up to the ambient colour. With only point lights, everything they don't reach is black, and the editor view is dark too: add a global light.
 - A point light is placed by the entity's transform. Lights are drawn through the camera like sprites, so give the light the Z of the sprites it lights.
-- See [Architecture](Architecture#2d-lighting) for how the passes work.
+- Under **forward lighting** (Render Settings > Lighting mode: Forward; the 3D preset) there is no light buffer: sprites and meshes are lit in their shaders by the point and spot lights (up to 64 per view, the nearest to the camera), the sun (`DirectionalLightComponent`) and the ambient: the scene's **Environment** (sky and ground colours, fog) or, without one, its Global lights.
+- See [Architecture](Architecture#2d-lighting) for how the passes work, and [Forward lighting](Architecture#forward-lighting).
+
+### DirectionalLightComponent
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `Color` | warm white `(1, 0.95, 0.85)` | Linear RGB |
+| `Intensity` | `1` | Multiplies `Color` |
+| `IsMainLight` | `false` | The scene's sun (`Scene::GetMainLight`) is the one marked, else the first in the scene's order; several marked logs a warning once |
+
+- Forward lighting only (M6); the light buffer ignores it. Its light travels along the entity's -Z, turned by its rotation (rotation 0 shines straight down; the transform's position doesn't matter, the editor draws its arrow from there).
+- Selecting it in the Editor view draws its direction as an arrow (M7 debug lines).
 
 ### Shadow2DComponent
 
@@ -185,6 +203,22 @@ Emits 2D particles at the entity's position while the game runs. **Settings only
 
 - World space: a particle stays where it was emitted when the entity moves.
 - Loading clamps values that would break the simulation (negative rate or lifetime, Min above Max, more than 4096 particles); missing keys keep the defaults.
+
+### MeshComponent
+
+A static mesh drawn by `Renderer3D` into the shared depth buffer (M4 of the [3D MVP plan](Renderer-3D-MVP-Plan)). It only draws when the scene's effective render features have **Meshes** on and **Depth = Shared** (the 3D preset); otherwise the Console warns once. Shapes are Z-up, their base centred on the entity's position at z = 0; the transform's scale multiplies `Size`.
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `Model` | `0` | A model (a Mesh asset: `.gltf` / `.glb`, M5); 0 = the built-in `Shape`. Dropping a model into the Editor window makes an entity with it |
+| `Shape` | `Box` | `Box`, `Plane`, `Ramp` (rises toward +Y), `Stairs`, `Cylinder` |
+| `Size` | `1, 1, 1` | Width, depth, height in metres |
+| `Steps` | `4` | Steps of a `Stairs` shape (saved only for stairs) |
+| `Segments` | `16` | Sides of a `Cylinder` (saved only for cylinders) |
+| `Materials` | one default slot | One `MeshMaterialSlot` per sub-mesh (built-in shapes have one): `Material`, a material asset's handle (`.hymat`; 0 = none), and `Inline`, the slot's own `MaterialData`, drawn when there is no asset or its file is missing |
+| `CastShadows` | `true` | Kept for shadow maps (H6); does nothing yet |
+
+`MaterialData`, the Standard material: `Albedo` and `Emissive` (texture asset handles, 0 = white), `Tint` (`1, 1, 1, 1`), `Tiling` (`1, 1`: repeats per metre, the shapes' UVs are in metres), `EmissionColor` (`0, 0, 0`) and `EmissionIntensity` (`1`), `AlphaCutoff` (`0` = opaque; pixels below it are cut out), `Filter` (`Nearest`). Unlit until M6: `albedo * tint + emissive * emission`. Meshes with equal materials share one GPU material. A **material asset** (`.hymat`, M4b) holds one `MaterialData` shared by every slot that names it: pick or drop it in the slot's **Asset** field, then its fields edit the shared asset (every mesh using it changes; the file is saved when the edit is finished); clearing the field keeps the look as inline settings. A model's slots that the component doesn't have use the model's own materials (the `.hymat` files its import made), so a model with `Materials` empty looks as imported; **Choose materials here** makes a slot per material to change one. **Save as Material Asset** turns a slot's inline settings into `Assets/Materials/<entity name>.hymat`; the Project window has **New Material**.
 
 ### NativeScriptComponent
 
