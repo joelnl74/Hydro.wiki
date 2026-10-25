@@ -229,7 +229,7 @@ From a pass over `Platform/Vulkan` and `Renderer/` on October 20, 2026, after RA
 - **Descriptors are hand-built per object.** Each `VulkanDescriptorBuilder` owns a pool, a layout and one set per frame; the texture array is fixed at 32, so the shader picks a texture with a `switch`. Layouts are written in C++, not read from the shaders.
 - **Buffers are three classes with one memory type.** Vertex, index and uniform buffers are separate host-visible classes; there are no storage buffers (needed for lights, instances, bones), no GPU-only buffers with staging, no push constants.
 - **Uploads block.** `VulkanDevice::SubmitImmediate` submits and waits for each one-off upload. Since Oct 20, 2026 it waits on its own fence, so the GPU keeps working on the frames in flight, but the CPU still stalls while a texture uploads.
-- **Vulkan leaks out.** `Renderer.h`, `Renderer2D.h` and `RenderView.h` include `vulkan.h` (`VkCommandBuffer` in the present callback, `VkDescriptorSet` from `GetImGuiTexture`).
+- **Vulkan leaks out.** `Renderer.h` and `Renderer2D.h` include `vulkan.h` (`VkCommandBuffer` in the present callback, `VkDescriptorSet` from `Renderer2D::GetImGuiTexture`). `RenderView.h` is clean since M1c (Oct 25, 2026).
 - **One sampler per image.** `VulkanImage` creates its own sampler; images can't be 3D, arrays or cubes yet.
 
 | ID | Item | Status |
@@ -742,7 +742,7 @@ Agreed on October 19, 2026 after reviewing the engine and editor against the [Co
 | A4 | `Scope` instead of `Ref` for owned GPU objects (17 members); users get `T&` | Done (Oct 20, 2026): no `Ref<Vulkan...>` members left; `Renderer::GetVulkanDevice()`, `GetRendererContext()`, `GetPhysicalDevice()` and `GetVulkanSwapChain()` return references |
 | A5 | `SystemContext` + ordered stage list in `Scene` (Scripts → Physics → Transforms → Render submission); finishes E5 | Done (Oct 2026) |
 | A6 | Component registry (name, save/load, inspector draw); finishes E4's "one list" | Open |
-| A7 | No Vulkan in `Renderer/` headers; `RenderView` returns an `ImTextureID` | Open (the plan is RA7, RA8) |
+| A7 | No Vulkan in `Renderer/` headers; `RenderView` returns an `ImTextureID` | Partly (Oct 25, 2026, M1c): `RenderView.h` is clean and returns an `ImTextureID`; `Renderer.h` and `Renderer2D.h` still include `vulkan.h` (the plan is RA7, RA8) |
 | A8 | No asset paths in the engine: white texture made in code, engine resources folder or shader library (needed by RT1) | Partly (Oct 20, 2026): white texture made in code |
 | A9 | `LayerStack` owns `Scope<Layer>`; `VK_CHECK_RESULT` asserts ([#35](https://github.com/joelnl74/Hydro/issues/35)); typed dispatch + `Handled` ([#38](https://github.com/joelnl74/Hydro/issues/38), C2); `Entity` asserts (E6) | Partly: `Entity` asserts are in; the rest is open |
 | A10 | Naming: `m_PascalCase` members, PascalCase spec fields, misspelled names, `enum class` | Open |
@@ -786,7 +786,7 @@ Done earlier: split `VulkanSwapChain` (PR #27); explicit frame loop with real de
 - [ ] `EntitySerializer`, `Scene::Copy` and the inspector's draw and "Add Component" menu loop over the registry
 
 **Engine boundaries (A7, A8)**
-- [ ] `RenderView::GetImGuiTexture()` returns `ImTextureID`; `Renderer.h`, `Renderer2D.h`, `RenderView.h` stop including `vulkan.h` (forward-declare or move to `Platform/Vulkan`)
+- [ ] `RenderView::GetImGuiTexture()` returns `ImTextureID` (done in M1c, as is `RenderView.h`); `Renderer.h`, `Renderer2D.h` stop including `vulkan.h` (forward-declare or move to `Platform/Vulkan`)
 - [x] `Renderer2D` creates its 1×1 white texture in code (Oct 20, 2026)
 - [ ] Engine shaders in an engine resources folder (copied next to the executable) or a `ShaderLibrary` keyed by name; no `assets/` paths in `Hydro`
 

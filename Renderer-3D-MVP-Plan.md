@@ -1,6 +1,6 @@
 # 3D renderer MVP plan
 
-Started October 25, 2026; revised the same day with the review in "Hydro 3D Renderer MVP Plan V2", then with render features instead of rendering modes, then with eight review corrections and a codebase check of M0, M1 and S1 ([Codebase check](#codebase-check-m0-m1-s1)). **Approved for implementation** (October 25, 2026). Checked against the working copy on disk. It expands Roadmap R3, R9, R13, R19, RA1–RA4, RA7, RA10 and the [Diorama RPG](https://github.com/joelnl74/Hydro/blob/main/docs/DioramaRPG.md) engine items H3, H4 and the first slice of H5 into one ordered package. Platform: **Windows, Vulkan 1.3.** Tracking: one GitHub issue per step ([Issues](#github-issues)).
+Started October 25, 2026 (final implementation checks added the same evening); revised the same day with the review in "Hydro 3D Renderer MVP Plan V2", then with render features instead of rendering modes, then with eight review corrections and a codebase check of M0, M1 and S1 ([Codebase check](#codebase-check-m0-m1-s1)). **Approved for implementation** (October 25, 2026). Checked against the working copy on disk. It expands Roadmap R3, R9, R13, R19, RA1–RA4, RA7, RA10 and the [Diorama RPG](https://github.com/joelnl74/Hydro/blob/main/docs/DioramaRPG.md) engine items H3, H4 and the first slice of H5 into one ordered package. Platform: **Windows, Vulkan 1.3.** Tracking: one GitHub issue per step ([Issues](#github-issues)).
 
 After each merged step, update this page with what actually shipped and anything that differed, as the [Physics plan](Physics-Plan) does.
 
@@ -69,9 +69,28 @@ public:
 };
 ```
 
-**Stages** a pass is added at, in order: `BeforeScene` (the 2D light buffer), `Opaque` (opaque meshes, cut-out sprites), `Translucent` (sorted sprites, particles, decals), `AfterLighting` (the 2D light composite), `Overlay` (HUD sprites, editor outlines), `Debug` (gizmos). Within a stage, passes run in feature order, with one exception: **translucent things are never drawn by their features directly.** Each feature adds items to the view's **one translucent list** (sprites, particles, blob shadows, decals, later translucent meshes and water), each with a sort key and its submission order. One translucent pass at the `Translucent` stage sorts the list once and draws it, switching pipelines (sprite, particle, shadow, mesh) where the item type changes. The sort key is what `SceneRenderer` already uses for sprites and emitters: `SortOrder` first, then flat sprites by Z, then standing sprites, particles and translucent meshes from far to near along the camera; in the 2D preset that is exactly today's order. So two features' transparent draws always interleave correctly instead of one feature drawing all of its own on top of the other's.
+**Stages** a pass is added at, in order: `BeforeScene` (the 2D light buffer), `Opaque` (opaque meshes, cut-out sprites), `Translucent` (sorted sprites, particles, decals), `AfterLighting` (the 2D light composite), `Overlay` (HUD sprites, editor outlines), `Debug` (gizmos). Within a stage, passes run in feature order, with one exception: **translucent things are never drawn by their features directly.** Each feature adds items to the view's **one translucent list** (sprites, particles, blob shadows, decals, later translucent meshes and water), each with a sort key and its submission order. One translucent pass at the `Translucent` stage sorts the list once and draws it, switching pipelines (sprite, particle, shadow, mesh) where the item type changes. The list is sorted by one of **two policies**, chosen by `SpriteSorting`:
 
-**The render graph** (`RenderGraph`, built by `RenderGraphBuilder`): a **fixed-stage RenderGraph v1**. It is deliberately small: a fixed list of stages, passes appended in order, attachments declared up front. It has no dependency tracking between passes, no automatic barriers or resource scheduling, no transient resources, no pass culling, no plugin system and no graph editor; the dependency-aware frame graph (RA6 proper) is planned later, before shadows and post-processing, when passes start reading each other's output. What v1 does: validate every enabled feature, collect their passes in stage order, work out the view's attachment layout from what the features declared (`RenderTargetSpecification`: depth only if a feature asked for it), and fetch the pipelines from the pipeline cache. It is rebuilt only when the view's settings change: scene open, Play, a settings edit, shader hot reload, a view becoming an editor view. **Each pass declares what it reads and writes**, by resource name. v1 only checks these declarations: reading a resource that no earlier pass writes is a validation error. The dependency-aware graph (v2, below) uses the same declarations to order passes and insert barriers, so features written now don't change then. Each frame just runs the pass list. Layout transitions between stages stay hand-written in the few places that need them (the light buffer before the composite samples it), as today.
+- **`SortOrder` (2D preset):** exactly today's `SceneRenderer` order, kept bit for bit: `SortOrder` first, then flat sprites by Z, then standing sprites and particle emitters from far to near along the camera.
+- **`ViewDepth` (3D):** items are grouped into categories drawn in this order: **ground decals** (flat sprites, blob shadows; by `SortOrder`, then submission order), then **world translucents** (sprites, particles, later translucent meshes; back to front by **camera-space depth** of the item's pivot, with `SortOrder` only breaking ties or forming explicit layers, never a global primary key), then **overlays** (HUD; by `SortOrder`). A translucent effect with a high `SortOrder` must not draw over a nearer translucent sprite just because of its number.
+
+Either way, two features' transparent draws interleave correctly instead of one feature drawing all of its own on top of the other's.
+
+**The render graph** (`RenderGraph`, built by `RenderGraphBuilder`): a **fixed-stage RenderGraph v1**. It is deliberately small: a fixed list of stages, passes appended in order, attachments declared up front. It has no dependency tracking between passes, no automatic barriers or resource scheduling, no transient resources, no pass culling, no plugin system and no graph editor; the dependency-aware frame graph (RA6 proper) is planned later, before shadows and post-processing, when passes start reading each other's output. What v1 does: validate every enabled feature, collect their passes in stage order, work out the view's attachment layout from what the features declared (`RenderTargetSpecification`: depth only if a feature asked for it), and fetch the pipelines from the pipeline cache. It is rebuilt only when the view's settings change: scene open, Play, a settings edit, shader hot reload, a view becoming an editor view. **Each pass declares what it reads and writes**, by resource name. Resources are either **produced** in the graph (written by an earlier pass this frame: the light buffer, later shadow maps) or **imported** (made outside it: the view's target images, which ImGui, captures and picking read after the graph; sprite and mesh textures from the asset manager). v1 only checks the declarations: reading a produced resource that no earlier pass writes is a validation error; imported resources are declared as imported and never flagged. The dependency-aware graph (v2, below) uses the same declarations to order passes and insert barriers, so features written now don't change then. Each frame just runs the pass list. Layout transitions stay hand-written in v1 (no automatic barriers), in a small fixed set of places, each checked under validation:
+
+| Transition | Where |
+| --- | --- |
+| Scene colour → ImGui sampling (same command buffer, before the present pass) | `VulkanRenderTarget::End` (to `SHADER_READ_ONLY_OPTIMAL`) |
+| Scene colour → capture copy | `VulkanImageReadback::Record` (to `TRANSFER_SRC` and back) |
+| Entity ID → picking copy (M7) | `VulkanRenderTarget::End`, then `VulkanImageReadback::Record` |
+| 2D light buffer → composite | The light target's `End`, before the scene pass begins |
+| Depth across opaque, cut-out and translucent | None needed: all three are drawn inside the view's one rendering pass. Only a pass that begins rendering again (none in the MVP) would use `DepthLoad = Load` |
+
+**Three kinds of rebuild**, kept apart so none of them waits for the GPU:
+
+- **Pass-list rebuild** (the view's effective settings changed: scene open, Play/Stop, a settings edit): features are validated and set up again; images and pipelines are kept when their layouts don't change.
+- **Target recreation** (resize, or a feature now needs another attachment): new images; the old ones go through the deletion queue. Pending captures keep their already-copied pixels; pending picking requests for the old size are dropped (M7).
+- **Pipeline invalidation** (shader hot reload, wireframe, a new attachment layout): new pipelines from the cache or built again; the old ones go through the deletion queue. Descriptor sets follow the persistent / per-frame rules (M2).
 
 **Validation** messages go to the Console and the Render Settings window, with the feature's name. An invalid feature is left out and the frame still draws, like a validation layer reporting instead of crashing. The rules in the MVP:
 
@@ -180,7 +199,9 @@ M6  Forward-lighting feature: directional, point, spot; SceneEnvironment
 M7  Click-to-select, debug-lines feature, labels, stats
 ```
 
-M1a–M1d are separate PRs under one issue; M2 may be split too. Every PR: `scripts/check.sh`, an MSVC Debug build at `/W4` with validation on, and, when it touches the 2D path, screenshots compared with the baseline from step 0.
+M1a–M1d are separate PRs under one issue; M2 may be split too. Every PR: `scripts/check.sh`, an MSVC Debug build at `/W4` with validation on, and, when it touches the 2D path, captures compared with the baseline from step 0, including the light composite, particles, the HUD and the Editor and Game windows at different sizes. 0 differing pixels is the goal; a changed capture is investigated, and a baseline is only replaced when the change is understood and intended, never silently.
+
+**Exit gate for each step:** it works under validation, the 2D captures still match (or the differences are accepted), and the checks listed for it are tested. RenderGraph v1 is not grown into a dependency-aware frame graph during the MVP.
 
 ### 0. View capture ([#113](https://github.com/joelnl74/Hydro/issues/113), split from [#99](https://github.com/joelnl74/Hydro/issues/99))
 
@@ -204,6 +225,8 @@ The comparison tool for everything after it. The runtime half of #99 (RT1, `--sc
 
 ### M1a. RenderTarget and image lifetime (RA1)
 
+**Status (Oct 25, 2026):** M1a and M1b were done together on branch `dev/render-targets` (one PR, separate commits; the user's choice so that the 2D views test the target straight away). Built in MSVC and tested in the editor: a capture of the MVP scene is pixel-identical to the one taken before the change. What shipped: `VulkanRenderTarget` (`Platform/Vulkan`) from a `RenderTargetSpecification` (`Renderer/RenderTarget.h`), explicit load ops in a `RenderTargetBeginInfo`, tracked layouts, depth in `DEPTH_STENCIL_ATTACHMENT_OPTIMAL` (not `DEPTH_ATTACHMENT_OPTIMAL`, which would need `separateDepthStencilLayouts`). The stress test below was replaced by real use in M1b.
+
 ```cpp
 struct RenderTargetSpecification
 {
@@ -224,7 +247,7 @@ struct RenderTargetSpecification
 
 ### M1b. Dynamic-rendering pipelines and the 2D path (RA2, R3, R4)
 
-- `PipelineSpecification`: `ColorFormats` and `DepthFormat` instead of `RenderPass`, through `VkPipelineRenderingCreateInfo`; push-constant ranges (used from S1 on); the pipeline cache keyed by attachment layout.
+- `PipelineSpecification`: `ColorFormats` and `DepthFormat` instead of `RenderPass`, through `VkPipelineRenderingCreateInfo`; push-constant ranges (used from S1 on). The pipeline cache keyed by attachment layout moved to M1d: until then every target kind has one layout, so there is nothing to cache.
 - Move the quad, line, light, shadow and composite passes one by one; delete `Renderer2D`'s compatibility pass and `VulkanRenderPass` after the last caller.
 - The swapchain pass (ImGui, presentation) **keeps its `VkRenderPass`**: the vendored ImGui (1.89 WIP) Vulkan backend takes a render pass in `ImGui_ImplVulkan_Init` and has no dynamic-rendering option. It moves when ImGui is upgraded (a separate task). Mixing a render pass for the present pass with dynamic rendering for the offscreen passes is valid Vulkan 1.3.
 - Blend states, sprite order, the light composite and the presented colours stay the same.
@@ -239,6 +262,12 @@ struct RenderTargetSpecification
 - The graph is rebuilt when the view's effective settings change, never per frame.
 - Done when: 2D captures match the baseline; switching Lighting between None and LightBuffer2D rebuilds the graph and draws correctly; an invalid combination shows a validation message and the frame still draws; Editor and Game windows at different sizes share no state.
 
+**Status (Oct 25, 2026): done.** Built in MSVC and checked in the editor by the user (captures match, lighting switch, validation messages, both windows). Two fixes after the first build: MSVC wants lambda captures for `constexpr` locals (replaced by the enum values), and ImGui's secondary viewports asked for a UNORM swapchain while being drawn with the main SRGB pipeline (`VUID-vkCmdDrawIndexed-renderPass-02684` when a window is dragged out; the vendored backend now asks for the main window's SRGB format first). What it has:
+- `Renderer/RenderFeatures.h` (`RenderFeatureSettings` with `Preset2D` / `Preset3D` / `GetPresetName`, `SceneRenderSettings`, `RenderValidationMessage`), `Renderer/RenderGraph.*` (stages, declared reads/writes, builder, feature interface, graph with validation + stage sort + read checks), `Renderer/RenderFeatureSerializer.*`.
+- `RenderView.cpp` split out; `RenderView.h` has no Vulkan (returns `ImTextureID`); the GPU state is `RenderViewData` in `Platform/Vulkan/VulkanRenderViewData.h`. `RenderViewSpecification::EditorView` (set on the Editor window's view).
+- `Renderer2D::RecordView` records through the view's graph: BeforeScene outside the target, then Opaque to Debug inside it. Features: LightBuffer2D, Sprites, Overlay; Depth, Meshes and ForwardLighting only validate (errors/warnings naming S1, M4, M6). Cut-out and ViewDepth warn "not implemented yet (M3)": in the 2D preset every sprite is still in the one translucent list in submission order, so captures should match.
+- Project default `RendererSettings::Features` (`.hyproj`, missing = 2D preset); scene override `Scene::Get/SetRenderSettings` (`.hyscene` only when overriding, copied on Play); `SceneRenderer::GetEffectiveRenderFeatures`. Render Settings window: **Rendering (project)** and **Rendering (scene)** sections with the preset combo, the toggles and the live validation messages (the scene panel is in the Render Settings window rather than a separate scene settings window).
+
 ### S1. Spike: shared 2D/3D depth (blocking)
 
 The most important requirement, proven before meshes, buffers and importers are built.
@@ -247,11 +276,29 @@ The most important requirement, proven before meshes, buffers and importers are 
 - Minimal shaders (an unlit cut-out sprite variant and an unlit box); no `MeshComponent`, importer, lighting of any kind or editor work. Temporary code is marked and removed in M4.
 - Done when: occlusion is right per pixel in both projections, the road never draws over the box, there is no depth flicker, and 2D-preset captures match. **If it fails, fix the depth architecture before going on.**
 
+**Status (Oct 25, 2026): passed.** Built in MSVC and checked in the editor by the user: in both projections Orin is hidden behind the box and covers it in front, the tree's leaves cover it with holes where the tree is transparent, the road never draws over it (also where it runs under the box), Orin walking into the box is cut per pixel, and switching the override off gives back the 2D frame. Seen on the way: in a top-down view the box covers standing sprites, because they lie flat at z = 0 while the box has height; scenes with meshes are meant for the tilted camera (M3/M4 decide whether a top-down 3D scene needs a rule). The unlit box looks almost white (its colour is linear); cosmetic, the spike goes in M4. What it has:
+- The **Depth** feature: `DEPTH32F` in the view's target (error when the GPU can't use it), cleared once per view and frame, kept through all stages (one rendering pass). The temporary **DepthSpike** feature draws `Renderer2D::DrawSpikeBox` boxes (push-constant transform, `spike_box.vert/.frag`) at Opaque; `SceneRenderer` makes one per entity tagged `S1 Depth Box`.
+- Sprites get a `SpriteDrawMode` from `SceneRenderer` (`Renderer2D::SetSpriteDrawMode`): ground decals (flat sprites before the first standing item), cut-outs (standing sprites when `DefaultSpriteAlpha = Cutout`; `sprite_cutout.frag`, alpha < 0.5 discarded) and translucent (the rest). Order: boxes → decals → cut-outs → translucent → composite → overlay (no depth test). Ignored without shared depth, so the 2D preset is unchanged.
+- Depth pipeline variants built once from the quad pipeline's specification (translucent/decal, overlay, cut-out, composite, box) and rebuilt after a shader reload or wireframe change. The pipeline cache keyed by attachment layout is still M1d.
+- `fragment.frag` and `sprite_cutout.frag` share `sprite_common.glsl` (`#include`).
+- Test area in `MVP.hyscene`, west of the start view (so `mvp.png` doesn't change): `S1 Depth Box` at (-17.3, -1.2), 2.2 x 1.2 x 0.9; `S1 Road 0-4` (dirt, flat, partly under the box); `S1 Tree tree_round_02` in front of the box's right side. Switched on with the scene override (Depth = Shared, Lighting = None, Cut-out).
+- **Finding for M3:** ground decals are drawn **before** the cut-out sprites, not after them as the `ViewDepth` category list says. In a top-down view standing sprites lie on the ground plane, so a decal at the same depth drawn after them passes `LESS_OR_EQUAL` and covers them. M3 keeps decals first (or offsets them) when it builds the translucent list.
+- Known limits of the spike: the box has no collider (Orin can walk into it, which also shows the per-pixel intersection); world-space HUD sprites (`UI *` billboards) are depth tested until M3 gives the HUD its no-depth category; the 3D preset still reports forward lighting as not implemented (M6).
+
 ### M1d. Entity-ID attachment (RA1, ED1 prerequisite)
 
-- The **EntityID** feature, on the Editor window's view only, declares the `R32_SINT` attachment (cleared to -1). Sprites and meshes write their entity's ID as in [Attachments and pipelines](#attachments-and-pipelines): opaque, cut-out and translucent, except non-pickable items; discarded pixels write nothing; particles, light and shadow quads and debug lines don't write it. `QuadVertex` gets an `int EntityID` (-1 for quads without an entity).
+- The **EntityID** feature, on the Editor window's view only, declares the `R32_SINT` attachment (cleared to -1). Sprites and meshes write their entity's ID as in [Attachments and pipelines](#attachments-and-pipelines): opaque, cut-out and translucent, except non-pickable items; discarded pixels write nothing; particles, light and shadow quads and debug lines don't write it. `QuadVertex` gets an `int EntityID` (-1 for quads without an entity), a `ShaderDataType::Int` vertex attribute (`VK_FORMAT_R32_SINT`).
+- **Shader rules:** the ID travels as a `flat` `int` varying and is written to an `int` fragment output (`layout(location = 1) out int`) on the `R32_SINT` attachment, which is never blended (`VulkanPipeline` already disables blending on integer attachments). Cut-out shaders `discard` before anything is written; translucent pickable sprites discard only alpha exactly 0. The same shaders serve views without the ID attachment (an output with no attachment is ignored); pipelines for both layouts come from the **pipeline cache keyed by attachment layout**, added here.
+- Check both variants: the Editor view (with ID) and the Game view (without) under validation.
 - No readback yet (M7).
 - Done when: a RenderDoc capture shows the right IDs, -1 behind a tree's transparent pixels, sprite IDs in a 2D-preset scene, no IDs from particles; the Game window has no ID attachment; 2D-preset captures still match.
+
+**Status (Oct 25, 2026):** code written in the user's working copy, passes the GCC syntax check and glslang; needs an MSVC build and the RenderDoc check. What it has:
+- The **EntityID** feature (Editor view only; `CreateRenderFeatures(settings, editorView)`) asks for the `R32_SINT` attachment; the graph recreates the target with it. Sprite passes declare `EntityID` among their writes in that view.
+- `QuadVertex::EntityID` (`int32`, -1 = none; `ShaderDataType::Int`), set with `Renderer2D::SetEntityID`; `SceneRenderer` sets each sprite's entity and -1 for emitters and after the sprites. `QuadDraw::Pickable` splits draws where that changes.
+- Shaders: a `flat int` varying, `layout(location = 1) out int` in `fragment.frag` and `sprite_cutout.frag`; the translucent shader discards alpha exactly 0 (colour unchanged), the cut-out shader under 0.5.
+- **Pipeline cache keyed by attachment layout** (`GetViewPipeline` / `BuildViewPipeline`, key: kind, colour formats, depth format, writes ID). It replaces S1's fixed set of depth pipelines; the plain 2D layout keeps the `Init` pipelines, so Game-view captures can't change. Non-pickable draws (particles, lines), the overlay, the composite and the spike box use the ID attachment's write mask 0 (`PipelineSpecification::WriteIntegerAttachments`). Cleared on shader reload and wireframe changes.
+- Not done (as planned): readback and selection (M7); a per-entity "not pickable" switch (no component field yet).
 
 ### M2. Buffers, push constants and descriptor lifetimes (RA3, RA4, [#34](https://github.com/joelnl74/Hydro/issues/34), [#62](https://github.com/joelnl74/Hydro/issues/62))
 
@@ -272,6 +319,7 @@ struct BufferSpecification
 - Move the vertex, index and uniform users over one at a time; delete the old classes last.
 - Push constants: object transform (64 bytes) and an entity/material index, within the queried limit and the 128 bytes Vulkan guarantees.
 - Sets: **0 = frame/view** (camera, lights), **1 = material**; per-object data in push constants.
+- **GPU data layout:** every uniform and storage struct states its rule (`std140` for uniforms, `std430` for storage buffers) and is written with `vec4`-sized fields (a `glm::vec3` is followed by a `float` that uses the padding, never by another `vec3`); its C++ mirror has `static_assert`s on `sizeof` and `offsetof`, so a C++ and GLSL mismatch fails the build instead of shading wrong.
 - `DescriptorLayoutCache`, a **persistent allocator** for long-lived sets (materials) and a **per-frame allocator** for sets used one frame, reset only when that frame's fence has signalled. A material never keeps a set from the per-frame pools; a reloaded texture updates or replaces its persistent set through the deletion queue.
 - Done when: 2D runs on the new buffers unchanged; the S1 box uses a GPU-only buffer; repeated Play/Stop and hot reload show no descriptor errors.
 
@@ -342,7 +390,7 @@ struct ImportedModel
 ### M6. Forward lighting and environment (H5 first slice, R13 part)
 
 - **Directional:** `DirectionalLightComponent { Color, Intensity, IsMainLight }`, direction from the transform. `Scene::GetMainLight()`: the flagged one, else the first in entity order; more than one flagged logs a warning.
-- **Point:** `Light2DComponent::Point`, with transform XY and `Height` as the world position; saved values and the 2D light buffer unchanged.
+- **Point:** `Light2DComponent::Point`; its world position is (`Translation.x`, `Translation.y`, `Translation.z + Height`): Z is up, and `Height` lifts the light above the entity (a lantern's glass above its post). Checked in the scenes on October 25, 2026: all 41 lights in `StatueVillage` and all 9 in `MVP` have `Translation.z = 0`, so their world height is their `Height` and nothing moves. Saved values and the 2D light buffer unchanged.
 - **Spot:** `Light2DComponent::Spot` with `InnerAngle`, `OuterAngle`, `Radius` as range, direction from the transform (local -Z by default, so a lamp over a door points down). Checked in the code: `TransformComponent::Rotation` is a `vec3` of Euler angles in radians, turned into a full 3D rotation with `glm::quat(Rotation)` in `GetTransform()`, saved as a `vec3` and edited in degrees in the inspector, so no component change is needed: direction = `glm::quat(Rotation) * (0, 0, -1)`. Aiming by numbers is clumsy until the M7 cone gizmo exists. Inner ≤ outer is enforced. Forward lighting only; the light-buffer cone is Roadmap D1 ([#89](https://github.com/joelnl74/Hydro/issues/89)).
 - **Ambient:** `Light2DComponent::Global` lights become the hemisphere ambient under forward lighting, so existing scenes switched to the 3D preset keep their mood; `SceneEnvironment` (saved per scene: sky and ground ambient colours, fog colour, start and end) overrides it when set.
 - The **ForwardLighting** feature (validation warning without shared depth) uploads the lights and switches the sprite and mesh pipelines to their lit variants. Up to 64 point and spot lights per view in a per-frame storage buffer (std430, one struct: position, range, colour, intensity, direction, cos inner, cos outer, type); overflow keeps the nearest 64 to the camera and logs once. The directional light and ambient are in the frame uniform.
@@ -354,12 +402,12 @@ struct ImportedModel
 
 ### M7. Editor picking, 3D debug, diagnostics (ED1, R19 part, RA12 part)
 
-- `RenderView::RequestEntityIDReadback(x, y)`: copy one pixel of the ID attachment into a per-frame-in-flight host buffer; read it when that frame's fence has signalled and apply it to the request it belongs to (view and cursor at the time of the click). Never blocks.
+- `RenderView::RequestEntityIDReadback(x, y)`: copy one pixel of the ID attachment into a per-frame-in-flight host buffer; read it when that frame's fence has signalled and apply it to the request it belongs to. Each request records its view, the scene and a generation counter (bumped on scene open or close, Play/Stop and a target resize) and the click's pixel; a result is **discarded** when the generation no longer matches or a newer click on the same view came after it. Never blocks.
 - Mouse to pixel: window position, DPI scale, view size, Y direction; clicks outside are ignored.
 - Translucent sprites are selectable (they write IDs, M1d); particles and effects are not, and clicks pass through them. Gameplay hover and targeting use physics or CPU raycasts later; the Game view and runtimes have no IDs.
 - The **DebugLines** feature (Editor view): depth-tested lines: the selection's bounds, point radius, spot cone, sun direction ([#104](https://github.com/joelnl74/Hydro/issues/104), D21). Debug lines never write IDs.
 - Debug names on every new GPU object, `vkCmdBeginDebugUtilsLabelEXT` per pass, mesh, triangle and draw counts in Stats; GPU timestamps per pass, read without blocking.
-- Done when: clicking a mesh or a sprite selects it in both projections and in a 2D-preset scene, clicking through a tree's leaves or a particle effect selects what is behind, nothing stalls, and a RenderDoc capture has named passes.
+- Done when: clicking a mesh or a sprite selects it in both projections and in a 2D-preset scene, a click made just before Stop or a resize selects nothing instead of a wrong entity, clicking through a tree's leaves or a particle effect selects what is behind, nothing stalls, and a RenderDoc capture has named passes.
 
 ## Codebase check (M0, M1, S1)
 
@@ -425,6 +473,9 @@ Each row is a repeatable check, with a capture or a log line.
 | A mesh in a scene without depth | Validation warning, not drawn | M4 |
 | An invalid feature combination (`Meshes` without depth) | Validation error, feature left out, frame still draws | M1c, M4 |
 | Two features' translucent items overlapping | Interleaved by the one sorted list | M3 |
+| A high-`SortOrder` translucent effect behind a nearer translucent sprite (view-depth sorting) | The sprite is drawn over it | M3 |
+| 2D-preset translucent order | Bit-for-bit today's order (captures match) | M1c, M3 |
+| C++ and GLSL struct layouts | `static_assert`s on size and offsets pass | M2, M6 |
 | Click a sprite in a 2D-preset scene, click through a particle effect | Sprite selected; effect never selected | M7 |
 | The 41 placed point lights | Unchanged with the light buffer, right heights with forward lighting | M6 |
 | Door spot light | A cone on the wall and ground | M6 |
