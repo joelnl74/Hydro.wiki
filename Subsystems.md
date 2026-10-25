@@ -2,7 +2,6 @@
 
 > Mirrors [`docs/Subsystems.md`](https://github.com/joelnl74/Hydro/blob/main/docs/Subsystems.md) in the repository, which is the source of truth. Updated October 25, 2026.
 
-
 Every engine-wide service in Hydro (logging, time, events, the window, the renderer, and later audio, scripting and assets) is a **subsystem**. Subsystems are started and stopped explicitly, in one place, in a fixed order. Nothing important happens in a constructor or destructor, so the order is always visible in the code and never depends on when C++ happens to destroy a static or a member.
 
 ## Vocabulary
@@ -132,6 +131,7 @@ Every current name was checked against the table. Only one changed:
 | `AssetManager` | New (Oct 24, 2026), a subsystem | Registry-style (`Manager`): others look assets up by handle. Position 6, after `Renderer` |
 | `AssetRegistry` | New, data | The handle ↔ path table the manager holds; not a subsystem and not a `Manager` (no lifecycle), rebuilt by scanning |
 | `AssetMetadata`, `AssetScanInfo` | New, plain structs | What is known about one asset; what a scan found (`Info` = output, see [Resource creation](Resource-Creation#naming)) |
+| `Prefab` | New (Oct 25, 2026), an asset | A `.hyprefab` read into memory (`Asset` subclass, like `SpriteAnimationSet`); named for what it is. Instantiating stays in `PrefabSerializer` |
 | `AssetMetaSerializer` | New, a doer | Reads and writes where a file keeps its handle (its first line, or the `.hymeta` sidecar), like `SceneSerializer` |
 | `Asset` | New, a base class | Base of the asset types the manager loads (`Texture2D`); holds the handle only |
 | `TextureImportConfig`, `TextureImportSerializer`, `TextureImporter`, `SpriteSlicer` | New (Oct 23, 2026) | Saved per-image import settings → `Config`; the serializer and slicer are doers (`-er`). Sprite sheets are a mode of `Texture2D`, not a `SpriteSheet` type, so there is one owner per image file |
@@ -139,6 +139,12 @@ Every current name was checked against the table. Only one changed:
 | `SpriteAnimationSet` | New, a resource | Named clips over one sheet; "set" because it holds many clips (`SpriteAnimation` alone would read as one clip) |
 | `SpriteEditorWindow`, `SpriteAnimationWindow`, `TextureImportPanel`, `PropertyUI` | New (Oct 23, 2026), editor only | Windows are `<Name>Window`; the inspector's sub-section is a `<Name>Panel`; `PropertyUI` holds shared widgets like `StatsUI` (not `...Helper`). "Animation" is the window's menu name, `SpriteAnimationWindow` says what it edits |
 | `SpriteAnimator`, `UpdateSpriteAnimations` | New | `SpriteAnimator` is a doer facade of static functions over `SpriteAnimatorComponent` (not `...System` / `...Controller`); the system itself is the function `UpdateSpriteAnimations` |
+| `SpriteAnimatorState`, `ResetSpriteAnimations` | New (Oct 25, 2026) | The animator's playback, grouped as the component's `State` member (`<Component>State`, see the component state rule in [Scene and ECS](Scene-and-ECS#where-runtime-state-lives-component-state-rule)); the reset is a function over the scene like a system |
+| `ParticleEmitter2DComponent` | New (Oct 25, 2026) | `2D` like `Light2DComponent`, `Rigidbody2DComponent`; settings only |
+| `ParticleScene` | New (Oct 25, 2026), per-scene | Per-scene counterpart (`...Scene`, like `PhysicsScene`) holding the live particles; not `SceneParticles` |
+| `UpdateParticles` | New (Oct 25, 2026), a system | Systems are functions; **not** `ParticleSystem2D` (`...System` is banned) |
+| `Particles2D`, `Vfx` | New (Oct 25, 2026) | Domain facades of static functions like `Physics2D`: `Particles2D` controls emitters (`Play`, `Stop`, `Burst`), `Vfx` plays effect prefabs (`Vfx::Play`) |
+| `ParticleEmitterSettings` | Rejected | `Settings` means live options with `Get`/`Set` applied next frame; an emitter preset is just a `ParticleEmitter2DComponent` value (a prefab, or a function in the editor) |
 | `RenderView` | New, a resource | One picture of a scene (target + camera + quads) that `Renderer2D` draws into; not a subsystem or part, the application creates as many as it shows |
 | `Camera`, `SceneCamera`, `EditorCamera` | New, not subsystems | `Camera` is a projection value (and where clip-space conventions live); `SceneCamera` is the per-scene camera data held by `CameraComponent` (`Scene...` prefix); `EditorCamera` is an editor tool the application owns |
 

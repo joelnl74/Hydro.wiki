@@ -89,7 +89,7 @@ Planned: a doctest project and a GitHub Actions build that must pass (Roadmap A2
 | --- | --- |
 | Resources | Create from a `Specification` (what it is) and optional `Properties` (how it's used). The object owns its handles, frees them in its destructor and is non-copyable. Its owner holds it in a `Scope<T>`. The destructor hands its handles to the deletion queue (`Renderer::SubmitResourceFree`), so a resource can be released at any point in a frame; never call `Renderer::WaitIdle()` to release something. See [Resource creation](Resource-Creation#ownership). |
 | Engine specs | No Vulkan types in specs under `Renderer/`; convert engine enums to Vulkan in one place. |
-| Components | Plain data with defaults. No virtual functions, no update logic, no pointers to other components or entities. |
+| Components | Plain data with defaults. No virtual functions, no update logic, no pointers to other components or entities. Runtime state follows the [component state rule](Scene-and-ECS#where-runtime-state-lives-component-state-rule): a small fixed-size `State` member reset when the game starts, or (variable-size or library-owned) a per-scene `...Scene` object; scripts and tools go through the facade. |
 | Behaviour | Systems: functions over `registry.view<...>()`, run in a fixed order. Use scripts (`ScriptableEntity`) only for one-off, per-entity behaviour. |
 | Rendering | Record into the frame's command buffer. Anything the CPU writes each frame exists once per frame in flight. Systems submit to the renderer and never call Vulkan. |
 | Subsystems | Engine services (`Log`, `Time`, `EventDispatcher`, `Window`, `Renderer`, later `AssetManager`, `AudioEngine`, `ScriptEngine`; `Renderer` stays `Renderer`, see [names we checked](Subsystems#names-we-checked)) have explicit `Init` / `Shutdown`, called only by `Application`, shut down in exactly the reverse order. Constructors and destructors do no work. Never name one `...System`. See [Subsystems](Subsystems). |
@@ -103,7 +103,7 @@ Planned: a doctest project and a GitHub Actions build that must pass (Roadmap A2
 - [ ] New resources take a `Specification`/`Properties` struct, own their handles and are non-copyable
 - [ ] Engine-level specs contain no Vulkan types
 - [ ] New behaviour is a system over a view (or a script, if it's truly per-entity), placed deliberately in the frame order
-- [ ] Components stay plain data
+- [ ] Components stay plain data; runtime state placed by the component state rule
 - [ ] New engine services are subsystems: named by the [naming table](Subsystems#naming-subsystems), `Init`/`Shutdown` called from `Application` at mirrored positions, no work in constructor/destructor
 - [ ] GPU work is recorded in the frame's command buffer; per-frame resources exist per frame in flight
 - [ ] No `!` operators; every `if` / `else` / loop body in `{ }`; forward-slash includes from `src` (no `../`); `#pragma once`

@@ -19,6 +19,7 @@ Engine components live in `Hydro/src/Hydro/Scene/Components/Components.h`, excep
 | `Rigidbody2DComponent` | Makes the entity a Box2D body (static, dynamic or kinematic) | Yes | Yes | Yes: type, fixed rotation, bullet, gravity scale, damping |
 | `BoxCollider2DComponent` | A rectangle that collides or senses overlaps | Yes | Yes | Yes: offset, size, material, sensor |
 | `CircleCollider2DComponent` | A circle that collides or senses overlaps | Yes | Yes | Yes: offset, radius, material, sensor |
+| `ParticleEmitter2DComponent` | Emits 2D particles (settings only; the particles live in the scene's `ParticleScene`) | Yes (every setting) | Yes | Yes: emission, particles at birth, over lifetime, look, light, cleanup |
 | `NativeScriptComponent` | C++ scripts attached to the entity | Yes, by registered name | Bindings only (new instances) | Yes: list, remove, **Add Script** |
 
 "Copied on Play" means `Scene::Copy` takes it into the runtime scene (the `CopyableComponents` list, plus Tag, ID and script bindings). `DuplicateEntity` uses the same list.
@@ -93,16 +94,16 @@ Engine components live in `Hydro/src/Hydro/Scene/Components/Components.h`, excep
 
 | Field | Default | Meaning |
 | --- | --- | --- |
-| `Animations` | `nullptr` | `Ref<SpriteAnimationSet>`: the clips, from a `.hyanim` file. Sprites using the same file share one set |
+| `Animations` | `0` | `AssetHandle` of the `SpriteAnimationSet` (`.hyanim` file) with the clips. Sprites using the same file share one set |
 | `StartClip` | empty | Clip played when the game starts; empty = the set's `DefaultClip` |
 | `PlayOnStart` | `true` | Start `StartClip` on the first runtime update; off = wait for `SpriteAnimator::Play` |
 | `Speed` | `1` | Playback rate (2 = twice as fast, 0 = frozen) |
+| `State` | — | Runtime playback (`SpriteAnimatorState`: clip, frame, time, ping-pong direction, playing, finished). Not saved, not shown as fields; reset when the game starts. Only `UpdateSpriteAnimations` and `SpriteAnimator` write it ([component state rule](Scene-and-ECS#where-runtime-state-lives-component-state-rule) 2) |
 
 - Needs a `SpriteRendererComponent` (the inspector adds one, and a transform): it writes the sprite's `Texture`, `SpriteIndex` and `FlipX` every runtime frame. Nothing animates while editing; picking a start clip shows its first frame.
-- **From scripts:** `SpriteAnimator::Play(GetEntity(), "WalkLeft")` (safe every frame: an already playing clip carries on), `Stop`, `Pause`, `Resume`, `IsPlaying`, `IsFinished`, `GetCurrentClip`, `SetSpeed`. See [Scene and ECS](Scene-and-ECS#sprite-animation).
+- **From scripts:** `SpriteAnimator::Play(GetEntity(), "WalkLeft")` (safe every frame: an already playing clip carries on), `Stop`, `Pause`, `Resume`, `IsPlaying`, `IsFinished`, `GetCurrentClip`, `GetFrameIndex`, `SetSpeed` (changes the saved `Speed`: use it in play mode). Don't write `State` from scripts. See [Scene and ECS](Scene-and-ECS#sprite-animation).
 - **Setting the animations.** Click the **Animations** field to pick a `.hyanim`, or drag one from the **Project** window; **X** clears it. Saved as `Animations: Characters/Farmer.hyanim`, relative to the asset folder. Edit the clips in the **Animation** window (double-click the `.hyanim`); saving reloads every animator that plays it.
-- The play state (clip, frame, time) isn't saved: a loaded scene and the play copy start fresh.
-- TODO(assets): `Animations` becomes an `AssetHandle` with the asset system.
+- The play state (`State`) isn't saved and `Scene::OnRuntimeStart` resets it, so a loaded scene and the play copy start fresh. While playing, the inspector shows "Playing <clip>, frame N" (read through `SpriteAnimator`).
 
 ### CameraComponent
 
@@ -164,6 +165,26 @@ Engine components live in `Hydro/src/Hydro/Scene/Components/Components.h`, excep
 - The bodies live in a Box2D world made when the game starts (`Scene::OnRuntimeStart`; `PhysicsScene`), stepped at 60 Hz. Components are read **once**, when the body is made: changing a collider or body field during play does not change the live body. Entities spawned during play get a body at the start of the next physics step.
 - Dynamic bodies are moved by the simulation: set their velocity (`Physics2D::SetLinearVelocity`), don't write their transform. Static bodies are never synced from the transform.
 - Collision and trigger events reach scripts as `OnCollisionEnter/Exit` and `OnTriggerEnter/Exit` ([Scriptable entity](Scriptable-Entity#every-function-you-can-override)). See [Test bed](Test-Bed#collision-layout) for how the village uses them, and turn on **Overlays > Collider Outlines** in the Editor window to see the shapes.
+
+### ParticleEmitter2DComponent
+
+Emits 2D particles at the entity's position while the game runs. **Settings only** ([component state rule](Scene-and-ECS#where-runtime-state-lives-component-state-rule) 3): the live particles and playback state live in the scene's `ParticleScene`, simulated by `UpdateParticles` (stage 5, after transforms). Add it with **Add Component > Particle Emitter 2D**; nothing shows while editing (previews are Roadmap V6).
+
+- **From scripts:** `Particles2D::Play(entity)` (from the start of a loop, `BurstCount` included), `Stop(entity, clear = false)`, `Burst(entity, count)`, `IsPlaying`, `GetAliveCount`. A one-shot effect can also be made in code: create an entity, add a transform and an emitter with `Looping` off, `Rate` 0, a `BurstCount` and `DestroyWhenFinished` (the battle's hit sparks do this, `Scripts/BattleScripts.h`).
+- **Drawing:** lit emitters are sorted with sprites by `SortOrder` (then Z) and drawn as a group; **Unlit** emitters are drawn after the lighting, on top of every sprite. `Additive` still draws alpha-blended until Roadmap V4. No texture = a soft round dot.
+
+| Group | Fields (defaults) | Meaning |
+| --- | --- | --- |
+| Emission | `PlayOnStart` (on), `Looping` (on), `Duration` (1 s), `Rate` (10 / s), `BurstCount` (0), `MaxParticles` (64, at most 4096), `Seed` (0) | `BurstCount` particles at the start of every loop, then `Rate` per second; `Seed` 0 = new random pattern each playback, any other value = the same pattern every time |
+| Shape | `Shape` (`Point`), `ShapeSize` (0.5, 0.5) | `Point`, `Circle` (radius `ShapeSize.x`) or `Box` (`ShapeSize` width x height), around the entity's position. A cone is a `Point` with a narrow `Spread` |
+| At birth | `Lifetime` (0.5–1 s), `Speed` (1–2), `Direction` (90°, up), `Spread` (30° either side), `StartSize` (0.1–0.2), `StartRotation` (0), `AngularVelocity` (0) | Ranges are `FloatRange` (Min, Max): each particle picks a value between them. Saved as `[Min, Max]` |
+| Over lifetime | `StartColor` (white), `EndColor` (white, alpha 0), `EndSizeScale` (1), `Gravity` (0, 0), `Drag` (0), `Turbulence` (0) | Colour and size go from start to end over each particle's life (curves are V3). `Turbulence` is a random push, for wandering fireflies |
+| Look | `Texture` (0 = soft dot), `SpriteIndex`, `Blend` (`Alpha` / `Additive`), `Lighting` (`Lit` / `Unlit`), `SortOrder` (0) | Sorted with sprites by `SortOrder`. Unlit + Additive = emissive (V4) |
+| Light | `LightRadius` (0 = none), `LightIntensity` (1), `MaxLights` (0) | Optional point lights on the youngest particles (V4). Glow never depends on this |
+| Cleanup | `DestroyWhenFinished` (off) | One-shot effects: the entity is destroyed once it stopped emitting and no particles are left (V5) |
+
+- World space: a particle stays where it was emitted when the entity moves.
+- Loading clamps values that would break the simulation (negative rate or lifetime, Min above Max, more than 4096 particles); missing keys keep the defaults.
 
 ### NativeScriptComponent
 
