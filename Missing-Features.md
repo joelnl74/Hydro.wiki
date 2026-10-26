@@ -8,7 +8,7 @@ Each item has a GitHub issue (or an existing one) and a [Roadmap](Roadmap) ID. W
 
 | ID | Feature | Priority | Roadmap | Issue |
 | --- | --- | --- | --- | --- |
-| MF1 | Emissive / unlit sprites | Medium | D1, D17 | [#87](https://github.com/joelnl74/Hydro/issues/87) (2D light buffer); forward-lit sprites: [#132](https://github.com/joelnl74/Hydro/issues/132), [Post-processing plan](Post-Processing-Plan) P3 |
+| MF1 | Emissive / unlit sprites | Medium | D1, D17 | [#87](https://github.com/joelnl74/Hydro/issues/87) (2D light buffer); forward-lit sprites: done in [Post-processing plan](Post-Processing-Plan) P3 ([#132](https://github.com/joelnl74/Hydro/issues/132), Oct 27, 2026: `EmissionColor` / `EmissionIntensity` on sprites, `EmissionIntensity` on particle emitters) |
 | MF2 | Real 2D shadow casters | Medium | D1 | [#88](https://github.com/joelnl74/Hydro/issues/88) |
 | MF4 | Light animation and time of day | Medium | D19 | [#90](https://github.com/joelnl74/Hydro/issues/90) |
 | MF5 | Sorting layers and a Y-sort mode | Medium | D9 | [#91](https://github.com/joelnl74/Hydro/issues/91) |

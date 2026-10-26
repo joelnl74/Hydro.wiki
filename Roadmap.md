@@ -23,10 +23,10 @@ The plan for the first 3D renderer is the [3D renderer MVP plan](Renderer-3D-MVP
 
 Next for the 3D renderer: the [Post-processing plan](Post-Processing-Plan) (R16, Diorama RPG H7), on branch `dev/hdr`. Warm lamps, candles and spells glowing against cool shade while the pixel art stays crisp. Decided: `RGBA16F` scene colour in the 3D preset only, manual exposure and the **Khronos PBR Neutral** tonemap (keeps the palette), restrained bloom with a soft threshold, emissive sprites, HUD and debug lines after the tonemap; the look is **per scene**, shareable through **render profile** assets (`.hyrender`). In this order:
 
-1. P1 HDR scene colour, exposure, Neutral tonemap, the output pass for HUD and debug lines ([#131](https://github.com/joelnl74/Hydro/issues/131))
-2. P2 bloom ([#102](https://github.com/joelnl74/Hydro/issues/102))
-3. P3 emissive sprites and particles ([#132](https://github.com/joelnl74/Hydro/issues/132))
-4. P4 per-scene look and render profiles ([#133](https://github.com/joelnl74/Hydro/issues/133))
+1. P1 HDR scene colour, exposure, Neutral tonemap, the output pass for HUD and debug lines ([#131](https://github.com/joelnl74/Hydro/issues/131)): written, checked in the editor (Oct 27)
+2. P2 bloom ([#102](https://github.com/joelnl74/Hydro/issues/102)): written, checked in the editor (Oct 27)
+3. P3 emissive sprites and particles ([#132](https://github.com/joelnl74/Hydro/issues/132)): written, checked in the editor (Oct 27)
+4. P4 per-scene look and render profiles ([#133](https://github.com/joelnl74/Hydro/issues/133)): written (Oct 27), to be checked in the editor
 5. P5 Shrine Glade tuning, captures and performance, alongside the others ([#134](https://github.com/joelnl74/Hydro/issues/134))
 
 After it, by value for the diorama look: depth of field focused on the player ([#135](https://github.com/joelnl74/Hydro/issues/135)), pixel stability or a low-resolution world ([#136](https://github.com/joelnl74/Hydro/issues/136)), colour grading and a LUT ([#137](https://github.com/joelnl74/Hydro/issues/137)).

@@ -11,7 +11,7 @@ Engine components live in `Hydro/src/Hydro/Scene/Components/Components.h`, excep
 | `TagComponent` | The entity's name | Yes | Yes | Name field at the top |
 | `IDComponent` | The entity's `UUID` | Yes | Yes (same UUID) | Shown read-only |
 | `TransformComponent` | Position, rotation, scale | Yes | Yes | Yes |
-| `SpriteRendererComponent` | A coloured, optionally textured quad; a sprite of a sheet | Yes (texture by handle, sprite by name) | Yes (shares the texture) | Yes: colour, texture (pick or drop), tiling or sprite, flip, facing, alpha mode (Default / Cut-out / Translucent: how it draws with shared depth, M3), Overlay (HUD: drawn last, unlit, no depth test), cast shadows (sun shadows) |
+| `SpriteRendererComponent` | A coloured, optionally textured quad; a sprite of a sheet | Yes (texture by handle, sprite by name) | Yes (shares the texture) | Yes: colour, texture (pick or drop), tiling or sprite, flip, facing, alpha mode (Default / Cut-out / Translucent: how it draws with shared depth, M3), Overlay (HUD: drawn last, unlit, no depth test), cast shadows (sun shadows), emission colour and intensity |
 | `SpriteAnimatorComponent` | Plays named clips on the sprite | Yes (`.hyanim` handle, start clip, play on start, speed; not the play state) | Yes (shares the set; play state starts fresh) | Yes: animations (pick or drop), start clip, play on start, speed |
 | `MeshComponent` | A static 3D mesh: a built-in shape with its sizes (M4) or an imported model (`.gltf` / `.glb`, M5), with a Standard material per slot | Yes (model handle, shape, size, steps / segments, material slots: asset handle and inline settings, cast shadows) | Yes (shares the cached mesh and material) | Yes: **Mesh** section with the model field (or the shape, size, steps / segments), the material slots (asset field or **Save as Material Asset**, or the model's own materials), albedo and emissive textures, tint, tiling, emission, alpha cut-off, filter, cast shadows |
 | `CameraComponent` | A camera the game can look through | Yes | Yes | Yes |
@@ -85,6 +85,8 @@ Engine components live in `Hydro/src/Hydro/Scene/Components/Components.h`, excep
 | `SpriteIndex` | `0` | Which of the texture's sprites to draw: the whole image for a Single texture, the first sprite of a sheet. A playing Sprite Animator sets it |
 | `FlipX`, `FlipY` | `false` | Mirror the image horizontally / vertically |
 | `CastShadows` | `true` | Sun shadows: a cut-out Upright or Billboard sprite casts one, as drawn or turned to face the sun (render features: Sprite shadows). Saved only when off. Turn it off for grass and flowers |
+| `EmissionColor` | `1, 1, 1` | Linear RGB, multiplies the sprite's own colours for its glow (white = the texture's colours) |
+| `EmissionIntensity` | `0` | The sprite glows: its colour (texture times `Color`) times `EmissionColor` times this is added after the lighting, so it stays bright at night and in shadow (flames, candles, lit windows). Above about 1 it blooms (render features HDR and Bloom). The whole sprite glows: give a torch's flame its own sprite. 0 = none; both saved only when above 0 |
 
 - Drawn as a 1×1 quad shaped by the entity's `TransformComponent`. Without one it isn't drawn (the inspector adds a transform when you add a sprite).
 - The image is stretched to the quad: set the transform's scale to the image's aspect ratio (the texture field's tooltip shows its size).
@@ -203,7 +205,7 @@ Emits 2D particles at the entity's position while the game runs. **Settings only
 | Shape | `Shape` (`Point`), `ShapeSize` (0.5, 0.5) | `Point`, `Circle` (radius `ShapeSize.x`) or `Box` (`ShapeSize` width x height), around the entity's position. A cone is a `Point` with a narrow `Spread` |
 | At birth | `Lifetime` (0.5–1 s), `Speed` (1–2), `Direction` (90°, up), `Spread` (30° either side), `StartSize` (0.1–0.2), `StartRotation` (0), `AngularVelocity` (0) | Ranges are `FloatRange` (Min, Max): each particle picks a value between them. Saved as `[Min, Max]` |
 | Over lifetime | `StartColor` (white), `EndColor` (white, alpha 0), `EndSizeScale` (1), `Gravity` (0, 0), `Drag` (0), `Turbulence` (0) | Colour and size go from start to end over each particle's life (curves are V3). `Turbulence` is a random push, for wandering fireflies |
-| Look | `Texture` (0 = soft dot), `SpriteIndex`, `Blend` (`Alpha` / `Additive`), `Lighting` (`Lit` / `Unlit`), `SortOrder` (0) | Sorted with sprites by `SortOrder`. Unlit + Additive = emissive (V4) |
+| Look | `Texture` (0 = soft dot), `SpriteIndex`, `Blend` (`Alpha` / `Additive`), `Lighting` (`Lit` / `Unlit`), `SortOrder` (0), `EmissionIntensity` (0) | Sorted with sprites by `SortOrder`. `EmissionIntensity`: each particle's colour times this is added after the lighting (sparks, embers; blooms above about 1). Unlit + Additive = emissive (V4) |
 | Light | `LightRadius` (0 = none), `LightIntensity` (1), `MaxLights` (0) | Optional point lights on the youngest particles (V4). Glow never depends on this |
 | Cleanup | `DestroyWhenFinished` (off) | One-shot effects: the entity is destroyed once it stopped emitting and no particles are left (V5) |
 
