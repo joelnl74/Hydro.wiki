@@ -16,7 +16,8 @@ Hydro is a Vulkan game engine for Windows, built as a static library. **Oxygen**
 | [Coding conventions](Coding-Conventions) | Style rules and the checklist for every change |
 | [Test bed](Test-Bed) | The village scene, the Slime Field and the battle scene, with their controls |
 | [Physics plan](Physics-Plan) | The Box2D plan, what was built and where it differs |
-| [3D renderer MVP plan](Renderer-3D-MVP-Plan) | The first 3D renderer: steps, rules, picking, tests and the GitHub issues for each step |
+| [3D renderer MVP plan](Renderer-3D-MVP-Plan) | The first 3D renderer: steps, rules, picking, tests and the GitHub issues for each step (done, merged in #129) |
+| [Post-processing plan](Post-Processing-Plan) | Next for the 3D look: HDR and a neutral tonemap, bloom, emissive sprites, per-scene looks and render profiles; steps and issues |
 | [Known issues](Known-Issues) | Open bugs, by priority |
 | [Missing features](Missing-Features) | What the StatueVillage lighting demo needed that the engine does not have yet |
 | [Roadmap](Roadmap) | Recommended next steps, what was added recently, and every item with its status: scene, ECS, editor, rendering, core systems, runtime, assets, physics (Box2D), audio and runtime UI |
@@ -24,6 +25,6 @@ Hydro is a Vulkan game engine for Windows, built as a static library. **Oxygen**
 
 ## Keeping this up to date
 
-The architecture pages mirror the `docs/` folder in the repository, which is the source of truth: change `docs/` in the same pull request as the code, then copy the change here. The Test bed page is mirrored from `docs/TestBed.md` too. Known issues, the roadmap, the Components, Scriptable entity, Physics plan and 3D renderer MVP plan pages live only in the wiki.
+The architecture pages mirror the `docs/` folder in the repository, which is the source of truth: change `docs/` in the same pull request as the code, then copy the change here. The Test bed page is mirrored from `docs/TestBed.md` too. Known issues, the roadmap, the Components, Scriptable entity, Physics plan, 3D renderer MVP plan and Post-processing plan pages live only in the wiki.
 
 The pages describe `main` once [PR #27](https://github.com/joelnl74/Hydro/pull/27) is merged.

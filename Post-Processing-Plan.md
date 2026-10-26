@@ -1,0 +1,181 @@
+# Post-processing plan
+
+Planned October 26, 2026, after the [3D renderer MVP](Renderer-3D-MVP-Plan) and sun shadows were merged (#129, #130). Expands Roadmap R16 and the [Diorama RPG](https://github.com/joelnl74/Hydro/blob/main/docs/DioramaRPG.md) item H7 into ordered steps. Platform: Windows, Vulkan 1.3. Branch: `dev/hdr`. Tracking: one GitHub issue per step ([Issues](#github-issues)), label **3D renderer**.
+
+After each merged step, update this page with what actually shipped and anything that differed, as the [3D renderer MVP plan](Renderer-3D-MVP-Plan) does.
+
+## Goal
+
+**Warm light against cool shade, without losing the pixel art.** Lantern flames, candles, lit windows and spells glow with a soft halo at dusk and night, while the player, the ground, trees and walls stay crisp and keep the palette the Shrine Glade was painted in. Each scene has its own look (a town at dusk, a cave, a battle at night), and looks can be shared through render profiles.
+
+Bloom adds a halo **to** a sharp image; it never blurs the image itself. Restrained and selective, not an overall haze.
+
+### Done when
+
+1. The village and battle scenes (2D preset) match their baseline captures: nothing in the 2D path changes.
+2. The Shrine Glade at dusk and day, bloom off and on, from the same paused frame: lanterns, candles and windows glow; the walls beside them are lit by their point lights, not by the glow; Orin, the ground and the trees stay sharp.
+3. HUD prompts and menus never glow or change colour; editor debug lines are still hidden behind walls; click-to-select works in the Editor and Game views.
+4. Two scenes share a Dusk profile; one overrides its post-processing; everything survives save, reload, Play/Stop and rename.
+5. Resizing, minimising, Play/Stop and shader hot reload run clean under validation; GPU time and memory with bloom off and on are written down.
+
+### Not in this package
+
+Depth of field (#135), colour grading and LUTs (#137), pixel stability and a low-resolution world (#136), auto-exposure, vignette, light shafts and volumetrics (H9), TAA and FXAA, ACES or AgX as alternatives, RenderGraph v2 (RA6), emission in the 2D light-buffer path (#87).
+
+## Decisions
+
+Made October 26, 2026.
+
+| Topic | Decision |
+| --- | --- |
+| Look | The diorama look of Octopath Traveler as the reference, not photorealism. Order of value: local light contrast and shadows (done), depth and composition, **selective emissive bloom (this plan)**, pixel stability, then cinematic polish (depth of field, grading) |
+| Scene colour | `RGBA16F` in the 3D preset (`RenderFeatureSettings::HDR`); the 2D preset keeps its 8-bit sRGB path, unchanged |
+| Tonemap | The highlight roll-off of **Khronos PBR Neutral**: identity below 0.76, so the palette survives; only bright values roll off. Its toe is left out (it crushed the night scene's darks, measured Oct 27). ACES and AgX are not built (they shift hues) |
+| Exposure | Manual, in EV, default 0. No auto-exposure |
+| Bloom | Soft threshold (knee), downsample/upsample chain from half resolution, up to 6 levels, added in linear HDR before the tonemap |
+| Emission | On sprites now: colour and intensity, default 0; added after lighting, so shadows and night don't darken a flame. Not a light: lanterns keep their point lights |
+| HUD and debug | Drawn after the tonemap, unlit, never bloomed; debug lines still depth-tested against the scene |
+| Where settings live | **Per scene.** A scene owns its environment and post-processing; a **render profile** asset (`.hyrender`) is an optional, shared starting point. Nothing about the look is set per project. Replaces H7's `PostProcessComponent` on the camera |
+| Render graph | v1 stays: one new fixed stage, hand-written transitions as for the light buffer and the shadow map |
+
+### Why per scene with profiles
+
+A game made of many scenes with different moods can't share one project-wide look, and copying values between scenes drifts. Godot's `Environment` resource and Unity's volume profiles solve this the same way: the look is data a scene points at, overridable locally. Render features (depth, meshes, shadows, HDR, bloom on or off) stay separate: they decide how the frame is built and rebuild the render graph; the profile only holds values.
+
+## The frame
+
+```
+BeforeScene     2D light buffer | sun shadow map
+Scene pass      (HDR colour + the view target's depth and entity ID)
+  Opaque          meshes, decals, cut-out sprites
+  Translucent     the sorted translucent list
+  AfterLighting   2D light composite (2D preset only)
+PostProcess     (outside any pass)
+  BloomPrefilter  HDR colour -> half resolution, soft threshold
+  BloomDown       6 levels max, 13-tap filter
+  BloomUp         tent filter, added level by level
+  Tonemap         HDR + bloom * intensity -> exposure -> PBR Neutral -> the view's sRGB colour
+Output pass     (the view target: colour, depth and entity ID loaded)
+  Overlay         HUD sprites, unlit particles, editor outlines
+  Debug           editor debug lines, depth tested
+```
+
+Without HDR (the 2D preset, or HDR off) there are no PostProcess passes and the view keeps its single pass from Opaque to Debug, exactly as today.
+
+### Targets
+
+- The **view target** (`RenderViewData::Target`) stays what the editor shows, captures and picks from: sRGB colour, the shared depth, the entity ID. ImGui, `RequestCapture` and click-to-select don't change.
+- **Scene colour** (`RenderViewData::SceneColor`): `RGBA16F`, colour only, the view's size, one image per frame in flight. The scene pass draws into it while using the view target's depth and ID images (`VulkanRenderTarget::Begin` takes another target's colour images).
+- **Bloom chain**: `RGBA16F`, half the view's size and down, per view and frame in flight; levels stop before 8 px; recreated on resize through the deletion queue.
+- **Transitions** (hand-written, render graph v1): scene colour attachment -> sampled at the scene pass's end; bloom levels written -> sampled between passes; the view colour is written by the tonemap (`DontCare` load), then loaded by the output pass; depth and ID stay in their attachment layouts across both passes.
+
+### Shaders
+
+- `bloom_prefilter.frag`, `bloom_down.frag`, `bloom_up.frag`, `tonemap.frag`, all on `composite.vert`'s fullscreen triangle.
+- Colour: linear everywhere; the sRGB conversion happens once, in the sRGB attachment's write (no manual gamma in the shaders).
+
+## Settings
+
+```cpp
+// RenderFeatures.h: how the frame is built (rebuilds the graph).
+bool HDR = false;   // 3D preset: on. Needs Lighting = Forward
+bool Bloom = false; // 3D preset: on. Needs HDR
+
+// The scene's look (P1, P2; moved into profiles in P4).
+struct ScenePostProcess
+{
+	float Exposure = 0.0f;       // EV
+	bool Bloom = true;           // a quick off switch for comparisons
+	float BloomThreshold = 1.0f; // linear HDR
+	float BloomKnee = 0.5f;
+	float BloomIntensity = 0.05f; // tuned on the glade
+	uint32_t BloomLevels = 6;
+};
+```
+
+**P4, render profiles:** a `RenderProfile` asset (`.hyrender`, a handle, YAML) with an `Environment` section (sky and ground ambient, fog) and a `PostProcess` section. A scene has a profile handle (0 = none) and, per section, a source: **Profile**, **Scene** (its own values) or, for the environment only, **None** (today's fallback: Global lights as ambient, no fog). Existing scenes load with their environment as Scene values. Editing a profile changes every scene that uses it. `Scene::SetRenderProfile` lets a script switch the look at runtime (the glade's day, dusk and night).
+
+**Emission (P3):** `SpriteRendererComponent::EmissionColor` (linear, default white) and `EmissionIntensity` (default 0), `QuadVertex::Emission`; the lit sprite shaders add `texture.rgb * emission` after lighting and before fog. Pixels the alpha test drops emit nothing. The whole sprite emits, so a torch is a body sprite and a flame sprite. Particle emitters get the same intensity.
+
+## Order of work
+
+```
+P0  Baseline captures of the Shrine Glade (dusk, day; Game and Editor views)    (with P5)
+P1  HDR scene colour, exposure, PBR Neutral tonemap, output pass for HUD/debug  #131
+P2  Bloom render feature                                                         #102
+P3  Emissive sprites (and particles)                                             #132
+P4  Per-scene look and render profile assets                                     #133
+P5  Shrine Glade tuning, captures, performance                                   #134
+```
+
+P1 and P2 can be one branch with separate commits. Every step: `scripts/check.sh`, an MSVC Debug build at `/W4` with validation, 2D captures compared with the baseline.
+
+### P1. HDR and the tonemap (#131)
+
+**Status (Oct 26, 2026):** code written in the user's working copy on `dev/hdr` (not committed); passes the GCC syntax check and glslang; needs an MSVC build and the editor check ([Test bed](Test-Bed), the "HDR and the tonemap" row). What it has: `RenderFeatureSettings::HDR` (in the 3D preset; saved as `HDR` in the render features), the `HDR` feature with `RenderGraphBuilder::RequireSceneColor`, stages `PostProcess` and `Resolve`, `RenderViewData::SceneColor` and `PassColorTarget`, `VulkanRenderTarget::Begin/End(..., colorTarget)`, the split recording in `RecordView`, `Renderer2D::RecordTonemap` and `tonemap.frag`, `ScenePostProcess` (`Renderer/PostProcess.h`, `Scene::Get/SetPostProcess`, saved as `PostProcess:`), Render Settings > Post-processing (scene), Stats: HDR views; the Shrine Glade builder turns HDR on. Differences from the plan: no validation rule ties HDR to forward lighting (the 2D light composite works in HDR too); the scene colour is sampled with `texelFetch` (no sampler state matters).
+
+- `RenderFeatureSettings::HDR`, the `HDR` feature (validation: needs forward lighting), `RenderStage::PostProcess`, the output pass.
+- `SceneColor` target, `VulkanRenderTarget::Begin` with borrowed colour, `tonemap.frag`, the `Tonemap` pass.
+- `ScenePostProcess::Exposure` saved in the scene (`PostProcess:`), Render Settings > Post-processing (scene).
+- Done when: 2D captures match; the glade with HDR on looks close to HDR off (differences written down); HUD and debug lines unchanged; picking works; resize and hot reload are clean.
+
+### P2. Bloom (#102)
+
+**Status (Oct 27, 2026):** code written in the user's working copy on `dev/hdr` (not committed), on top of P1; passes the GCC syntax check and glslang (push-constant blocks checked at 16 bytes with glslang's reflection); needs an MSVC build and the editor check ([Test bed](Test-Bed), the "Bloom" row). What it has: `RenderFeatureSettings::Bloom` (in the 3D preset; an error without HDR), the `Bloom` pass at PostProcess (`Renderer2D::RecordBloom`: prefilter with soft threshold and Karis average, down and up the chain, each step a short `VulkanRenderTarget` pass), `RenderViewData::BloomLevels` (up to 6, half size each, none under 8 px), `bloom_common.glsl`, `bloom_prefilter.frag`, `bloom_down.frag`, `bloom_up.frag`, the tonemap adding level 0 times `BloomIntensity / levels`; `ScenePostProcess` bloom settings (on/off, threshold 1, knee 0.5, intensity 0.6, radius 1; saved), Render Settings > Post-processing (scene) > Bloom, Stats. The glade's emission is still at most 1, so it barely blooms until P5 (or a lower threshold).
+
+**P1 (Oct 27):** checked in the editor by the user: exposure works in stops; HDR off and on at exposure 0 differed because of PBR Neutral's toe, which was taken out (see Decisions); a push-constant block padded with a `vec3` was 28 bytes (validation error), fixed with floats.
+
+- The `Bloom` feature (needs HDR), its three pass kinds, the chain targets, the bloom settings and a preview toggle; stats for levels and sizes.
+- Done when: bloom off/on captures; no pumping or fireflies on a slow pan; tiny views clamp their levels; GPU time and memory written down.
+
+### P3. Emissive sprites (#132)
+
+- Component fields, serialisation, inspector; `QuadVertex::Emission`; the lit sprite shaders; particle emission.
+- Done when: intensity 0 changes nothing; the glade's flames and candles glow and aren't darkened by shadow.
+
+### P4. Render profiles (#133)
+
+- The asset type, serialiser, Project window tile and **New Render Profile**, the scene's handle and per-section sources, Render Settings > Look (scene) with **Save as profile**, `Scene::SetRenderProfile`.
+- Done when: two scenes share a profile; a local override; save, reload, rename, Play/Stop.
+
+### P5. The glade's look (#134)
+
+- `build.py`: emission on the lantern fire boxes, candles and windows, a few glowing wisps; Dusk, Day and Night profiles used by ShrineGladeScript.
+- Captures before and after each step, a slow pan and zoom, GPU time per pass, the [Test bed](Test-Bed) rows.
+
+## Risks
+
+| Risk | What we do |
+| --- | --- |
+| The palette shifts under the tonemap | PBR Neutral, exposure 0, captures against the HDR-off frame; grading later in its own step (#137) |
+| Everything glows (haze) | Threshold above 1 with a soft knee, low intensity, emission only where placed |
+| Fireflies and flicker on small bright pixels | Karis average in the first downsample; check a slow pan |
+| HUD or picking broken by the second pass | The output pass loads the same depth and ID images; tests for both views |
+| Freed images still in flight | Every new target per frame in flight, freed through the deletion queue |
+| 2D path changes | No post passes without HDR: the single-pass recording is kept |
+
+## After this package
+
+In order of value for the diorama look: depth of field focused on the player (#135), pixel stability or a low-resolution world (#136), colour grading and a LUT (#137), then atmosphere (light shafts, weather; H9) and only what benchmarks ask for.
+
+## GitHub issues
+
+| Step | Issue |
+| --- | --- |
+| Sun shadows (done) | [#130](https://github.com/joelnl74/Hydro/issues/130) |
+| P1. HDR, exposure, Neutral tonemap, output pass | [#131](https://github.com/joelnl74/Hydro/issues/131) |
+| P2. Bloom | [#102](https://github.com/joelnl74/Hydro/issues/102) |
+| P3. Emissive sprites | [#132](https://github.com/joelnl74/Hydro/issues/132) (the 2D light-buffer side stays [#87](https://github.com/joelnl74/Hydro/issues/87)) |
+| P4. Per-scene look and render profiles | [#133](https://github.com/joelnl74/Hydro/issues/133) |
+| P5. Shrine Glade tuning and captures | [#134](https://github.com/joelnl74/Hydro/issues/134) |
+| Later: depth of field | [#135](https://github.com/joelnl74/Hydro/issues/135) |
+| Later: pixel stability | [#136](https://github.com/joelnl74/Hydro/issues/136) |
+| Later: colour grading and LUT | [#137](https://github.com/joelnl74/Hydro/issues/137) |
+
+## Sources
+
+- [Khronos PBR Neutral tone mapper](https://github.com/KhronosGroup/ToneMapping/tree/main/PBR_Neutral)
+- [Next generation post processing in Call of Duty: Advanced Warfare (Jimenez, SIGGRAPH 2014)](https://www.iryoku.com/next-generation-post-processing-in-call-of-duty-advanced-warfare/): the downsample/upsample bloom
+- [LearnOpenGL: physically based bloom](https://learnopengl.com/Guest-Articles/2022/Phys.-Based-Bloom)
+- [Godot: Environment and post-processing](https://docs.godotengine.org/en/stable/tutorials/3d/environment_and_post_processing.html)
+- [The style's Wikipedia article](https://en.wikipedia.org/wiki/HD-2D) and the [Octopath Traveler developer spotlight](https://www.unrealengine.com/spotlights/octopath-traveler-s-hd-2d-art-style-and-story-make-for-a-jrpg-dream-come-true?lang=ja): the effects the style relies on

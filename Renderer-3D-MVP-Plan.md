@@ -2,6 +2,8 @@
 
 Started October 25, 2026 (final implementation checks added the same evening); revised the same day with the review in "Hydro 3D Renderer MVP Plan V2", then with render features instead of rendering modes, then with eight review corrections and a codebase check of M0, M1 and S1 ([Codebase check](#codebase-check-m0-m1-s1)). **Approved for implementation** (October 25, 2026). Checked against the working copy on disk. It expands Roadmap R3, R9, R13, R19, RA1–RA4, RA7, RA10 and the [Diorama RPG](https://github.com/joelnl74/Hydro/blob/main/docs/DioramaRPG.md) engine items H3, H4 and the first slice of H5 into one ordered package. Platform: **Windows, Vulkan 1.3.** Tracking: one GitHub issue per step ([Issues](#github-issues)).
 
+**Status (Oct 26, 2026): done.** Every step was built in MSVC and checked in the editor, and the package was merged into `main` in [#129](https://github.com/joelnl74/Hydro/pull/129); the step issues are closed. Sun shadows followed straight after ([After the MVP: sun shadows](#after-the-mvp-sun-shadows), [#130](https://github.com/joelnl74/Hydro/issues/130)); next is the [Post-processing plan](Post-Processing-Plan) (HDR, bloom, emissive sprites, render profiles).
+
 After each merged step, update this page with what actually shipped and anything that differed, as the [Physics plan](Physics-Plan) does.
 
 ## Goal
@@ -22,7 +24,7 @@ After each merged step, update this page with what actually shipped and anything
 
 ### Not in this package
 
-Shadows (R14, H6), HDR and post (R16, H7), the frame graph (RA6), the low-resolution world (H8), PBR and IBL (R12, R15), skinned meshes (R20), async uploads (RA5), bindless textures, culling, instancing and LODs (R18), mipmaps and texture compression (R17), a full material system (a material editor, shader graphs, several shading models; R11: the MVP has one Standard material and minimal material assets, M4a–M4b), special shaders such as water and foliage sway (H9), FBX, a cooked mesh format (RT8; nothing would read it before the runtime, RT1), and macOS (no MoltenVK path or testing; `dev/mac-support` is not kept in step).
+Shadows (R14, H6; done right after, see [After the MVP: sun shadows](#after-the-mvp-sun-shadows)), HDR and post (R16, H7; the [Post-processing plan](Post-Processing-Plan)), the frame graph (RA6), the low-resolution world (H8), PBR and IBL (R12, R15), skinned meshes (R20), async uploads (RA5), bindless textures, culling, instancing and LODs (R18), mipmaps and texture compression (R17), a full material system (a material editor, shader graphs, several shading models; R11: the MVP has one Standard material and minimal material assets, M4a–M4b), special shaders such as water and foliage sway (H9), FBX, a cooked mesh format (RT8; nothing would read it before the runtime, RT1), and macOS (no MoltenVK path or testing; `dev/mac-support` is not kept in step).
 
 ## Where the code is
 
@@ -484,6 +486,15 @@ struct ImportedModel
 
 **Status (Oct 26, 2026):** done with M6 (see its status). What it has: `RenderView::RequestEntityIDReadback` / `TakeEntityIDResult` / `InvalidateEntityIDRequests` (request and generation stamped per frame-in-flight slot; resize bumps the generation); `Renderer2D::RecordPick` / `ResolvePicks` (one pixel through `VulkanImageReadback`, never waits); Oxygen `EditorLayer::UpdateClickSelection` (press and release under 4 px, not with Alt or during a drag; ImGui image pixels scaled to the view's; invalidated whenever the drawn scene changes); the `DebugLines` feature (Editor view, `RenderStage::Debug`, depth tested with shared depth, never writes IDs) with `Renderer2D::BeginDebugLines` / `DrawLine3D` / `EndDebugLines`, used by `SceneRenderer::SubmitSelectionDebugLines` (mesh bounds, point range circles, spot cone, sun arrow); per-pass labels ("View <name>", then each pass) and timestamps (`ExecuteStage`, `GetPassTimings`, the Stats window's **Passes**); `VK_EXT_debug_utils` enabled whenever available. Not done: debug names on GPU objects (`vkSetDebugUtilsObjectNameEXT`); the mouse position is ImGui's (already DPI-scaled by the backend), so a high-DPI monitor should be checked once.
 
+## After the MVP: sun shadows
+
+Built October 26, 2026, right after M7 ([#130](https://github.com/joelnl74/Hydro/issues/130), merged in #129; Roadmap R14 slice, Diorama RPG H6). Checked in the editor by the user in the Shrine Glade. Details: [Architecture](Architecture#sun-shadows).
+
+- **Render features:** `Shadows` (Off / Sun) and `SpriteShadows` (None / AsDrawn / FaceSun), so each game chooses how sprites cast; the 3D preset has Sun + FaceSun. Validation errors without forward lighting or shared depth.
+- **The map:** one `DEPTH32F` map per view for the main light, `RendererSettings::SunShadowMapSize` square, fitted around what the camera looks at (`ShadowDistance`), texel-snapped; soft (3 x 3 PCF) or hard texel steps (`SoftSunShadows`).
+- **The pass:** `SunShadows` at `BeforeScene`, like the light buffer: meshes with `CastShadows` (alpha cut like their material) and cut-out standing sprites with `CastShadows`. FaceSun stands a copy of each sprite on its feet facing the sun (the Octopath way); the drawn sprite looks itself up on that copy (`QuadVertex::ShadowPosition`), so it never shadows itself.
+- **Differences from this plan:** render graph v2 (RA6) was not needed: the shadow pass is one more hand-written transition (`RenderTargetSpecification::SampledDepth`), as for the light buffer. No cascades, spot or point shadows yet (R14 stays open for those).
+
 ## Codebase check (M0, M1, S1)
 
 Checked against the code on October 25, 2026, before implementation. **No blockers**; three findings change the details of a step:
@@ -596,7 +607,7 @@ Made October 25, 2026.
 
 ## GitHub issues
 
-Label: **3D renderer**.
+Label: **3D renderer**. All closed (done, merged in #129). Sun shadows: [#130](https://github.com/joelnl74/Hydro/issues/130) (closed).
 
 | Step | Issue |
 | --- | --- |

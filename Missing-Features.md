@@ -8,7 +8,7 @@ Each item has a GitHub issue (or an existing one) and a [Roadmap](Roadmap) ID. W
 
 | ID | Feature | Priority | Roadmap | Issue |
 | --- | --- | --- | --- | --- |
-| MF1 | Emissive / unlit sprites | Medium | D1, D17 | [#87](https://github.com/joelnl74/Hydro/issues/87) |
+| MF1 | Emissive / unlit sprites | Medium | D1, D17 | [#87](https://github.com/joelnl74/Hydro/issues/87) (2D light buffer); forward-lit sprites: [#132](https://github.com/joelnl74/Hydro/issues/132), [Post-processing plan](Post-Processing-Plan) P3 |
 | MF2 | Real 2D shadow casters | Medium | D1 | [#88](https://github.com/joelnl74/Hydro/issues/88) |
 | MF4 | Light animation and time of day | Medium | D19 | [#90](https://github.com/joelnl74/Hydro/issues/90) |
 | MF5 | Sorting layers and a Y-sort mode | Medium | D9 | [#91](https://github.com/joelnl74/Hydro/issues/91) |
@@ -25,7 +25,7 @@ Each item has a GitHub issue (or an existing one) and a [Roadmap](Roadmap) ID. W
 | MF13 | Waypoint path follower | Low | D20 | [#98](https://github.com/joelnl74/Hydro/issues/98) |
 | MF15 | Sprite materials and animated shaders | Low | R11 | [#100](https://github.com/joelnl74/Hydro/issues/100) |
 | MF16 | 2D particles | Low | D12 | [#101](https://github.com/joelnl74/Hydro/issues/101) |
-| MF17 | Bloom and glow | Low | R16 | [#102](https://github.com/joelnl74/Hydro/issues/102) |
+| MF17 | Bloom and glow | High (planned) | R16 | [#102](https://github.com/joelnl74/Hydro/issues/102), [Post-processing plan](Post-Processing-Plan) P2 (3D preset) |
 | MF18 | Normal maps on sprites | Low | D1 | [#103](https://github.com/joelnl74/Hydro/issues/103) |
 | MF19 | Editor gizmos for lights, shadows and paths | Low | D21 | [#104](https://github.com/joelnl74/Hydro/issues/104) |
 | MF20 | Light culling and a half-resolution light buffer | Low | R18 | Roadmap R18 |

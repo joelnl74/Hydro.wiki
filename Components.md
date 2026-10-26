@@ -11,12 +11,12 @@ Engine components live in `Hydro/src/Hydro/Scene/Components/Components.h`, excep
 | `TagComponent` | The entity's name | Yes | Yes | Name field at the top |
 | `IDComponent` | The entity's `UUID` | Yes | Yes (same UUID) | Shown read-only |
 | `TransformComponent` | Position, rotation, scale | Yes | Yes | Yes |
-| `SpriteRendererComponent` | A coloured, optionally textured quad; a sprite of a sheet | Yes (texture by handle, sprite by name) | Yes (shares the texture) | Yes: colour, texture (pick or drop), tiling or sprite, flip, facing, alpha mode (Default / Cut-out / Translucent: how it draws with shared depth, M3), Overlay (HUD: drawn last, unlit, no depth test) |
+| `SpriteRendererComponent` | A coloured, optionally textured quad; a sprite of a sheet | Yes (texture by handle, sprite by name) | Yes (shares the texture) | Yes: colour, texture (pick or drop), tiling or sprite, flip, facing, alpha mode (Default / Cut-out / Translucent: how it draws with shared depth, M3), Overlay (HUD: drawn last, unlit, no depth test), cast shadows (sun shadows) |
 | `SpriteAnimatorComponent` | Plays named clips on the sprite | Yes (`.hyanim` handle, start clip, play on start, speed; not the play state) | Yes (shares the set; play state starts fresh) | Yes: animations (pick or drop), start clip, play on start, speed |
 | `MeshComponent` | A static 3D mesh: a built-in shape with its sizes (M4) or an imported model (`.gltf` / `.glb`, M5), with a Standard material per slot | Yes (model handle, shape, size, steps / segments, material slots: asset handle and inline settings, cast shadows) | Yes (shares the cached mesh and material) | Yes: **Mesh** section with the model field (or the shape, size, steps / segments), the material slots (asset field or **Save as Material Asset**, or the model's own materials), albedo and emissive textures, tint, tiling, emission, alpha cut-off, filter, cast shadows |
 | `CameraComponent` | A camera the game can look through | Yes | Yes | Yes |
 | `Light2DComponent` | A light: global (ambient), point or spot (spot: forward lighting only) | Yes | Yes | Yes: type, colour, intensity, radius / range, height, spot angles |
-| `DirectionalLightComponent` | The sun of forward lighting (M6), shining along the entity's -Z | Yes (colour, intensity, main light) | Yes | Yes: **Directional Light** section; **Add Component > Directional Light** |
+| `DirectionalLightComponent` | The sun of forward lighting (M6), shining along the entity's -Z; the main light casts the sun shadows | Yes (colour, intensity, main light, cast shadows, shadow strength, distance, bias) | Yes | Yes: **Directional Light** section; **Add Component > Directional Light** |
 | `Shadow2DComponent` | A soft blob shadow under the entity | Yes | Yes | Yes: offset, size, strength |
 | `Rigidbody2DComponent` | Makes the entity a Box2D body (static, dynamic or kinematic) | Yes | Yes | Yes: type, fixed rotation, bullet, gravity scale, damping |
 | `BoxCollider2DComponent` | A rectangle that collides or senses overlaps | Yes | Yes | Yes: offset, size, material, sensor |
@@ -84,6 +84,7 @@ Engine components live in `Hydro/src/Hydro/Scene/Components/Components.h`, excep
 | `SortOrder` | `0` | Higher draws on top; equal values: lower Z first |
 | `SpriteIndex` | `0` | Which of the texture's sprites to draw: the whole image for a Single texture, the first sprite of a sheet. A playing Sprite Animator sets it |
 | `FlipX`, `FlipY` | `false` | Mirror the image horizontally / vertically |
+| `CastShadows` | `true` | Sun shadows: a cut-out Upright or Billboard sprite casts one, as drawn or turned to face the sun (render features: Sprite shadows). Saved only when off. Turn it off for grass and flowers |
 
 - Drawn as a 1×1 quad shaped by the entity's `TransformComponent`. Without one it isn't drawn (the inspector adds a transform when you add a sprite).
 - The image is stretched to the quad: set the transform's scale to the image's aspect ratio (the texture field's tooltip shows its size).
@@ -148,9 +149,14 @@ Engine components live in `Hydro/src/Hydro/Scene/Components/Components.h`, excep
 | `Color` | warm white `(1, 0.95, 0.85)` | Linear RGB |
 | `Intensity` | `1` | Multiplies `Color` |
 | `IsMainLight` | `false` | The scene's sun (`Scene::GetMainLight`) is the one marked, else the first in the scene's order; several marked logs a warning once |
+| `CastShadows` | `true` | The main light's shadow map, when the render features have Shadows = Sun |
+| `ShadowStrength` | `1` | 1 = no direct sun in shadow (ambient, point and spot lights still reach it); lower = lighter shadows |
+| `ShadowDistance` | `24` | Metres around what the camera looks at that get shadows (the map's half width); smaller = sharper |
+| `ShadowBias` | `1` | Scales how far surfaces are pushed out of their own shadow: raise it for speckled surfaces, lower it when shadows float off their casters |
 
 - Forward lighting only (M6); the light buffer ignores it. Its light travels along the entity's -Z, turned by its rotation (rotation 0 shines straight down; the transform's position doesn't matter, the editor draws its arrow from there).
 - Selecting it in the Editor view draws its direction as an arrow (M7 debug lines).
+- **Sun shadows** (render features: Shadows = Sun, in the 3D preset): the main light gets a shadow map, see [Architecture](Architecture#sun-shadows). Meshes with `CastShadows` and cut-out standing sprites with `CastShadows` cast it; every lit sprite and mesh receives it.
 
 ### Shadow2DComponent
 
@@ -216,7 +222,7 @@ A static mesh drawn by `Renderer3D` into the shared depth buffer (M4 of the [3D 
 | `Steps` | `4` | Steps of a `Stairs` shape (saved only for stairs) |
 | `Segments` | `16` | Sides of a `Cylinder` (saved only for cylinders) |
 | `Materials` | one default slot | One `MeshMaterialSlot` per sub-mesh (built-in shapes have one): `Material`, a material asset's handle (`.hymat`; 0 = none), and `Inline`, the slot's own `MaterialData`, drawn when there is no asset or its file is missing |
-| `CastShadows` | `true` | Kept for shadow maps (H6); does nothing yet |
+| `CastShadows` | `true` | Drawn into the sun's shadow map when the render features have Shadows = Sun (cut out like its material) |
 
 `MaterialData`, the Standard material: `Albedo` and `Emissive` (texture asset handles, 0 = white), `Tint` (`1, 1, 1, 1`), `Tiling` (`1, 1`: repeats per metre, the shapes' UVs are in metres), `EmissionColor` (`0, 0, 0`) and `EmissionIntensity` (`1`), `AlphaCutoff` (`0` = opaque; pixels below it are cut out), `Filter` (`Nearest`). Unlit until M6: `albedo * tint + emissive * emission`. Meshes with equal materials share one GPU material. A **material asset** (`.hymat`, M4b) holds one `MaterialData` shared by every slot that names it: pick or drop it in the slot's **Asset** field, then its fields edit the shared asset (every mesh using it changes; the file is saved when the edit is finished); clearing the field keeps the look as inline settings. A model's slots that the component doesn't have use the model's own materials (the `.hymat` files its import made), so a model with `Materials` empty looks as imported; **Choose materials here** makes a slot per material to change one. **Save as Material Asset** turns a slot's inline settings into `Assets/Materials/<entity name>.hymat`; the Project window has **New Material**.
 

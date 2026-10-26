@@ -35,6 +35,7 @@ Open bugs and gaps, from the [October 2026 code review](Code-Review-2026-10) and
 
 | Fixed in | Issue |
 | --- | --- |
+| Oct 26, 2026 (#129) | Host-visible buffers ([#62](https://github.com/joelnl74/Hydro/issues/62)): `VulkanBuffer` keeps them persistently mapped and flushes after `SetData`; per-frame data in `PerFrameBuffers` (3D renderer MVP, M2a) |
 | Oct 21–25, 2026 | Script safety (#40): scripts run from a snapshot of the entities; `DestroyEntity`, `RemoveScript` and `RemoveScripts` called from a script are deferred to the end of the stage, so a script can destroy its own entity; `~Scene` is safe. `Entity` asserts when the handle or component is missing and has `IsValid()`. The hierarchy selection survives Play and Stop (re-selected by UUID with `Scene::GetEntityByUUID`) |
 | Oct 24, 2026 | `StatueVillage` art: the cut-out pack sprites (holes in tree foliage, missing wood on the market stall, see-through pixels in the house roofs, a pond without a stone rim) are replaced by a clean pixel-art set drawn in code by `scripts/statue_village/` (binary alpha, no fringe); the roads wander, the plaza edge is irregular, and every villager walks a 4-direction waypoint loop. |
 | Found fixed Oct 24, 2026 | `BIT(x)` is parenthesised (`(1u << (x))`, [#45](https://github.com/joelnl74/Hydro/issues/45)); `compile.bat` uses `%VULKAN_SDK%` ([#47](https://github.com/joelnl74/Hydro/issues/47)); the `Core/LayerController.*` stubs and `Platform/Vulkan/VulkanCommandBuffer.*` are gone |

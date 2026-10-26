@@ -1,6 +1,6 @@
 # Roadmap
 
-Next steps for the scene, ECS, editor, rendering, 2D, animation, core systems, runtime, assets, physics, audio and runtime UI, with status as of October 25, 2026. New work follows the [Coding conventions](Coding-Conventions).
+Next steps for the scene, ECS, editor, rendering, 2D, animation, core systems, runtime, assets, physics, audio and runtime UI, with status as of October 26, 2026. New work follows the [Coding conventions](Coding-Conventions).
 
 ## Recommended next steps
 
@@ -16,6 +16,20 @@ The plan for the first 3D renderer is the [3D renderer MVP plan](Renderer-3D-MVP
 3. S1 shared-depth spike, the depth feature: a box, Orin and a cut-out tree ([#116](https://github.com/joelnl74/Hydro/issues/116)); stop and fix the depth design if it fails
 4. M1d entity-ID attachment ([#115](https://github.com/joelnl74/Hydro/issues/115)), M2 buffers, push constants and descriptor lifetimes ([#117](https://github.com/joelnl74/Hydro/issues/117), RA3, RA4)
 5. M3 depth-aware sprites, decals and the HUD overlay ([#118](https://github.com/joelnl74/Hydro/issues/118), H3) → M4a `ShaderLibrary` → M4 meshes, the Standard material and unlit `Renderer3D` → M4b minimal material assets (`.hymat`) ([#119](https://github.com/joelnl74/Hydro/issues/119), R9, R11 slice) → M5 glTF import ([#120](https://github.com/joelnl74/Hydro/issues/120), AS6) → M6 forward lighting ([#121](https://github.com/joelnl74/Hydro/issues/121), R13) → M7 click-to-select and debug ([#122](https://github.com/joelnl74/Hydro/issues/122), ED1, R19)
+
+**Status (Oct 26, 2026):** done and merged into `main` ([#129](https://github.com/joelnl74/Hydro/pull/129)); the step issues are closed. Sun shadows followed ([#130](https://github.com/joelnl74/Hydro/issues/130)).
+
+### Post-processing for the 3D look (Oct 26, 2026)
+
+Next for the 3D renderer: the [Post-processing plan](Post-Processing-Plan) (R16, Diorama RPG H7), on branch `dev/hdr`. Warm lamps, candles and spells glowing against cool shade while the pixel art stays crisp. Decided: `RGBA16F` scene colour in the 3D preset only, manual exposure and the **Khronos PBR Neutral** tonemap (keeps the palette), restrained bloom with a soft threshold, emissive sprites, HUD and debug lines after the tonemap; the look is **per scene**, shareable through **render profile** assets (`.hyrender`). In this order:
+
+1. P1 HDR scene colour, exposure, Neutral tonemap, the output pass for HUD and debug lines ([#131](https://github.com/joelnl74/Hydro/issues/131))
+2. P2 bloom ([#102](https://github.com/joelnl74/Hydro/issues/102))
+3. P3 emissive sprites and particles ([#132](https://github.com/joelnl74/Hydro/issues/132))
+4. P4 per-scene look and render profiles ([#133](https://github.com/joelnl74/Hydro/issues/133))
+5. P5 Shrine Glade tuning, captures and performance, alongside the others ([#134](https://github.com/joelnl74/Hydro/issues/134))
+
+After it, by value for the diorama look: depth of field focused on the player ([#135](https://github.com/joelnl74/Hydro/issues/135)), pixel stability or a low-resolution world ([#136](https://github.com/joelnl74/Hydro/issues/136)), colour grading and a LUT ([#137](https://github.com/joelnl74/Hydro/issues/137)).
 
 ### Suggested order for the 2D game track (Oct 25, 2026)
 
@@ -51,7 +65,7 @@ For making a 2D game with what exists today (the village and battle test bed sho
 
 ### Later: 3D and the bigger systems
 
-13. **3D after the MVP.** The first slice (depth, meshes, glTF, directional/point/spot lights, picking) is the [3D renderer MVP plan](Renderer-3D-MVP-Plan) above. After it, in this order: materials (R11) → HDR target and tonemapping (R16) → shadows (R14) → cube maps, skybox and IBL (R15) → PBR (R12, only if a game needs it; the diorama look uses wrapped diffuse). Add the frame graph (RA6) before shadows and post-processing, since they are the first passes that read each other's output.
+13. **3D after the MVP.** The first slice (depth, meshes, glTF, directional/point/spot lights, picking) is the [3D renderer MVP plan](Renderer-3D-MVP-Plan) above. Done (Oct 26, 2026), with sun shadows (R14 slice). Next: the [Post-processing plan](Post-Processing-Plan) (R16), then depth of field, pixel stability and grading (#135–#137) → more of R14 (cascades, spot and point shadows) → cube maps, skybox and IBL (R15) → PBR (R12, only if a game needs it; the diorama look uses wrapped diffuse). The fixed-stage render graph v1 with hand-written transitions carried the shadow pass; the dependency-aware frame graph (RA6) comes when post-processing chains get longer than bloom and the tonemap.
 14. **Skeletal animation (AN1–AN6).** After meshes, reusing the animator from step 10.
 15. **3D physics (P9–P14).** Jolt behind the same `PhysicsEngine` API as Box2D.
 16. **2D lighting (D1).** Global and point lights, smooth or banded falloff and blob shadows are in (Oct 24, 2026; still needs an MSVC build and a GPU test). Left: unlit/emissive layers, sprite normal maps, spot lights and real shadow casters, which want render targets and sprite materials (RA1, RA6, R11). The gaps found by the `StatueVillage` demo are listed with implementation notes on the [Missing features](Missing-Features) page (#87–#104); start with MF14 (runtime screenshots) so the next lighting changes can be compared with the reference.
@@ -88,6 +102,14 @@ What a 2D/3D engine is usually expected to have, and where Hydro is. **Have** = 
 | Runtime | Standalone executable, build from the editor | Planned | [Runtime](#runtime) |
 | Platform | Windows (MSVC) | Have | — |
 | Platform | Linux build | Planned | G11 |
+
+## Recently added (October 25–26, 2026)
+
+| Area | What |
+| --- | --- |
+| 3D renderer | The [3D renderer MVP](Renderer-3D-MVP-Plan), merged in #129: Vulkan 1.3, render targets and dynamic rendering, render features and `RenderGraph` v1 with 2D and 3D presets, shared depth with cut-out and translucent sprites, meshes and built-in shapes, the Standard material and `.hymat`, glTF import, forward directional, point and spot lights with a scene environment, click-to-select and 3D debug lines |
+| Shadows | Sun shadows for the main light: meshes and cut-out sprites cast, sprites as drawn or facing the sun (#130, R14 slice) |
+| Test bed | The Shrine Glade, the 3D test scene ([Test bed](Test-Bed#shrine-glade)) |
 
 ## Recently added (October 21–25, 2026)
 
@@ -168,14 +190,14 @@ What a 2D/3D engine is usually expected to have, and where Hydro is. **Have** = 
 | R6 | Honour every `PipelineSpecification` field; pipeline cache; layouts from SPIR-V reflection; runtime shader compilation with shaderc | Partly: every field is applied, shaders compile at runtime with shaderc and hot reload. No pipeline cache or reflection yet (RA2) |
 | R7 | Growing per-frame descriptor allocator; set 0 = per-frame data, set 1 = material | Open (RA3) Planned: persistent and per-frame allocators, [3D renderer MVP plan](Renderer-3D-MVP-Plan) M2 (#117) |
 | R8 | `SceneCamera` and `EditorCamera`; depth range and Y flip handled once, in the camera | Done (Oct 18, 2026) |
-| R9 | 3D path: mesh asset, `MeshComponent`, depth testing, an unlit then a basic lit shader | Open. `Renderer3D` is an empty placeholder; `tiny_obj_loader` is vendored but unused. Needs R3/RA1 (depth) and AS6 (mesh import) Planned: [3D renderer MVP plan](Renderer-3D-MVP-Plan) S1 (#116) and M4 (#119) |
+| R9 | 3D path: mesh asset, `MeshComponent`, depth testing, an unlit then a basic lit shader | Done (Oct 26, 2026): shared depth, `Mesh`, built-in shapes, `MeshComponent`, the Standard material and `.hymat` assets, glTF import ([3D renderer MVP plan](Renderer-3D-MVP-Plan) S1, M4, M4b, M5; #116, #119, #120) |
 | R10 | GPU debugging: debug messenger, object names, pass labels, timestamps | Partly: messenger (PR #27) and 2D-pass timestamps (PR #26). See RA12 |
 | R11 | **Materials**: `Material` asset (shader + parameter block + textures) and material instances; set 1 per material; sprites can take a material too (custom 2D shaders, 2D lighting) | Open (needs AS1, RA3) See [Missing features](Missing-Features) MF15: #100 |
 | R12 | **PBR**: metallic-roughness (glTF's model), Cook-Torrance GGX, normal, occlusion and emissive maps, linear workflow on an HDR target | Open (needs R11, R16) |
-| R13 | **Lights**: `DirectionalLightComponent` (the **main light**: one per scene drives the sun, shadows and sky), `PointLightComponent`, `SpotLightComponent`; lights in a storage buffer; forward first, clustered (Forward+) when light counts grow | Open Planned: directional, point and spot in a forward pass, [3D renderer MVP plan](Renderer-3D-MVP-Plan) M6 (#121) |
-| R14 | **Shadows**: cascaded shadow maps for the main light, spot-light shadow maps, point-light cube shadows; PCF filtering; shadow settings per light | Open (needs R13, RA6) |
+| R13 | **Lights**: `DirectionalLightComponent` (the **main light**: one per scene drives the sun, shadows and sky), `PointLightComponent`, `SpotLightComponent`; lights in a storage buffer; forward first, clustered (Forward+) when light counts grow | Partly (Oct 26, 2026): `DirectionalLightComponent` (main light), point and spot lights (`Light2DComponent`) in a forward pass, up to 64 per view in a storage buffer ([3D renderer MVP plan](Renderer-3D-MVP-Plan) M6, #121). Left: clustered culling when light counts grow |
+| R14 | **Shadows**: cascaded shadow maps for the main light, spot-light shadow maps, point-light cube shadows; PCF filtering; shadow settings per light | Partly (Oct 26, 2026): one shadow map for the main light, texel-snapped, soft (PCF) or hard; meshes and cut-out sprites cast, sprites as drawn or facing the sun ([#130](https://github.com/joelnl74/Hydro/issues/130), [Architecture](Architecture#sun-shadows)). Left: cascades, spot and point shadows |
 | R15 | **Cube maps and environment**: `TextureCube` (six faces, or an equirectangular HDR converted with a compute shader), skybox, image-based lighting (irradiance map, prefiltered specular, BRDF LUT), reflection probes later | Open (`TextureType::TextureCube` and `ImageSpecification::Layers` exist; `VulkanImage` makes 2D images only) |
-| R16 | **HDR and post-processing**: `RGBA16F` scene target, exposure, tonemapping (ACES or AgX), bloom, colour grading LUT, FXAA/SMAA (TAA later), vignette; a post-process stack on the camera | Open (needs RA1, RA6) See [Missing features](Missing-Features) MF17: #102 |
+| R16 | **HDR and post-processing**: `RGBA16F` scene target, exposure, tonemapping (ACES or AgX), bloom, colour grading LUT, FXAA/SMAA (TAA later), vignette; a post-process stack on the camera | Planned: [Post-processing plan](Post-Processing-Plan): HDR, exposure, PBR Neutral (not ACES/AgX), bloom, emissive sprites, per-scene looks and render profiles instead of a camera component (#131, #102, #132, #133, #134); depth of field #135, grading and LUT #137. FXAA/SMAA, vignette later |
 | R17 | **Texture quality**: mipmaps (`TextureProperties::GenerateMips`, blit chain), anisotropic filtering, compressed textures (BC7/BC5 through KTX2, cooked) | Open (`GenerateMips` exists but isn't applied) |
 | R18 | **Culling and instancing**: frustum culling per view, instanced mesh draws, LOD selection later; GPU-driven culling much later | Open |
 | R19 | **Debug and editor rendering**: line renderer for 3D, wire boxes and spheres, an infinite editor grid, light and camera icons, selection outline | Open (needs D2 lines) |
