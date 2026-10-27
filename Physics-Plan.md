@@ -2,6 +2,8 @@
 
 Planned October 24, 2026; most of it was built by October 25, 2026 (see [Status](#status) and [What changed from the plan](#what-changed-from-the-plan)). The rest of this page is the original plan, kept for the reasoning; where it differs from the code, the tables below win. It expands Roadmap P1–P8 and the three prerequisites under them (A5, #40, S1), checked against the working copy on disk (not GitHub `main`), because the wiki Roadmap is behind the code in places (see [What the Roadmap has wrong](#what-the-roadmap-has-wrong)).
 
+**3D collision and character movement** continue in the [World collision plan](World-Collision-Plan) (Jolt, Oct 27, 2026). This page stays the Box2D plan.
+
 Box2D API names below are from v3.1. Pin a release tag, not `main`, and check each call against that tag's headers before coding.
 
 ## Status

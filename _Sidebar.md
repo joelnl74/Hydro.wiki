@@ -18,6 +18,7 @@
 - [Roadmap](Roadmap)
 - [Missing features](Missing-Features)
 - [Physics plan](Physics-Plan)
+- [World collision plan](World-Collision-Plan)
 - [3D renderer MVP plan](Renderer-3D-MVP-Plan)
 - [Post-processing plan](Post-Processing-Plan)
 - [Code review, Oct 2026](Code-Review-2026-10)

@@ -1,6 +1,6 @@
 # Known issues
 
-Open bugs and gaps, from the [October 2026 code review](Code-Review-2026-10) and later work (updated October 25, 2026). When you fix one, remove its row in the same pull request.
+Open bugs and gaps, from the [October 2026 code review](Code-Review-2026-10) and later work (updated October 27, 2026). When you fix one, remove its row in the same pull request.
 
 ## Open
 
@@ -21,6 +21,7 @@ Open bugs and gaps, from the [October 2026 code review](Code-Review-2026-10) and
 | Low | Texture cache | The `AssetManager` keeps every texture it loaded until the project closes; nothing is unloaded before that, because scenes refer to textures by handle. After a rename a texture already held keeps its old `GetPath()` until it is loaded again. | Reference-counted unloading (Roadmap AS1/AS7, steps on [Architecture](Architecture#asset-system)). |
 | Low | Scene switching | Only Oxygen applies `SceneTransition` requests (`EditorLayer::ProcessSceneTransition`). A standalone runtime has to implement the same stack, or `Push` / `Pop` from a script does nothing there. A suspended scene keeps its physics world allocated. | Part of the runtime (Roadmap RT1, RT5). |
 | Low | Physics | Components are read once when a body is made: changing a collider, body type or scale during play does not change the live body. Collider outlines show only in the Editor window. No interpolation between the 60 Hz steps, no raycasts, no force or impulse helpers. | See [Physics plan](Physics-Plan#whats-left) and Roadmap P5, P7, P14. |
+| Medium | Diorama walking (`DioramaGround`, `DioramaWalkScript`) | The ground under the player is the top of built-in shapes or a model's **bounding box**, and blocking is 2D box footprints: no capsule, no slopes, no curved bridges or caves, and a model's highest point is its ground everywhere. Fine for today's terraces and stairs, not for the V9 re-stage. | Jolt world collision and a character controller: [World collision plan](World-Collision-Plan) (WC1–WC2). |
 | Low | `LayerStack` | Owns layers through raw `new`/`delete`. | `Scope<Layer>` (Roadmap A9). |
 | Medium | 2D lighting | Not built with MSVC or run on a GPU yet: only g++ syntax and shader checks (`scripts/check.sh`) have passed, so the light buffer pass, composite and shadow pass are untested with validation layers. | MSVC `/W4` build, then a run with validation on a scene with a global light, point lights and shadows (with Roadmap A1). |
 | Low | 2D lighting | The whole view is lit: the clear colour and every sprite. There is no unlit layer, emissive sprite, normal map or spot light. With only point lights everything else is black, and the editor view is dark too. | Light layers / sprite materials (Roadmap D1, R11); for now add a global light or switch **Lighting** off in **Render Settings**. |

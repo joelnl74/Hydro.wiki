@@ -1,6 +1,6 @@
 # Roadmap
 
-Next steps for the scene, ECS, editor, rendering, 2D, animation, core systems, runtime, assets, physics, audio and runtime UI, with status as of October 26, 2026. New work follows the [Coding conventions](Coding-Conventions).
+Next steps for the scene, ECS, editor, rendering, 2D, animation, core systems, runtime, assets, physics, audio and runtime UI, with status as of October 27, 2026. New work follows the [Coding conventions](Coding-Conventions).
 
 ## Recommended next steps
 
@@ -26,10 +26,21 @@ Next for the 3D renderer: the [Post-processing plan](Post-Processing-Plan) (R16,
 1. P1 HDR scene colour, exposure, Neutral tonemap, the output pass for HUD and debug lines ([#131](https://github.com/joelnl74/Hydro/issues/131)): written, checked in the editor (Oct 27)
 2. P2 bloom ([#102](https://github.com/joelnl74/Hydro/issues/102)): written, checked in the editor (Oct 27)
 3. P3 emissive sprites and particles ([#132](https://github.com/joelnl74/Hydro/issues/132)): written, checked in the editor (Oct 27)
-4. P4 per-scene look and render profiles ([#133](https://github.com/joelnl74/Hydro/issues/133)): written (Oct 27), to be checked in the editor
-5. P5 Shrine Glade tuning, captures and performance, alongside the others ([#134](https://github.com/joelnl74/Hydro/issues/134))
+4. P4 per-scene look and render profiles ([#133](https://github.com/joelnl74/Hydro/issues/133)): written, checked in the editor (Oct 27)
+5. P5 Shrine Glade tuning, captures and performance, alongside the others ([#134](https://github.com/joelnl74/Hydro/issues/134)): Day / Dusk / Night profiles, emission and placeholders written (Oct 27); captures left
 
 After it, by value for the diorama look: depth of field focused on the player ([#135](https://github.com/joelnl74/Hydro/issues/135)), pixel stability or a low-resolution world ([#136](https://github.com/joelnl74/Hydro/issues/136)), colour grading and a LUT ([#137](https://github.com/joelnl74/Hydro/issues/137)).
+
+### 3D world collision and character movement (Oct 27, 2026)
+
+The Shrine Glade and Farm Village walk on `DioramaGround`: the top of built-in shapes, or a model's bounding box. That cannot follow a curved bridge, a slope or a cave floor, which the V9 re-stage needs. The [World collision plan](World-Collision-Plan) promotes the Jolt work (P9–P14) from "Later" to here: 3D ground and collision, a capsule character controller with stairs and slopes, interpolation, 3D queries and triggers, and an occlusion fade for foreground meshes and sprites. Decided: **Jolt** behind `PhysicsEngine` (Box2D stays for 2D games), collision opt-in per entity, stairs as ramp collision, `_COL` / `_WALK` proxy nodes in glTF models, interaction by queries, occlusion as a render feature with no physics. In this order:
+
+1. WC0 Jolt spike on a throwaway branch: builds under MSVC, a character walks up a ramp (decides Jolt or a hand-written controller)
+2. WC1 `PhysicsScene3D`, collider components, collision from built-in shapes, collider outlines
+3. WC2 character controller with interpolation; migrate both field scenes; delete `DioramaGround`
+4. WC3 model collision proxies; WC4 3D queries and triggers, interaction on queries; WC5 occlusion fade (needs no physics, can run alongside); WC6 layer matrix, settings and scene warnings; WC7 NPCs and followers
+
+Do WC0 now, and WC1–WC3 before the V9 re-stage; the current scenes migrate almost for free, so author collision only for the new V9 terrain.
 
 ### Suggested order for the 2D game track (Oct 25, 2026)
 
@@ -52,7 +63,7 @@ For making a 2D game with what exists today (the village and battle test bed sho
    - A `RenderTarget` with a spec (colour attachments, depth, entity ID; RA1). Depth is needed for 3D, the entity-ID attachment for click-to-select (ED1).
    - Descriptor layout cache and a growing per-frame allocator (RA3, R7), with set 0 = frame/camera, 1 = material, 2 = object.
 5. **Safer entities (S1, E6).** `GetEntityByUUID`, `DuplicateEntity`, a private registry with `View<Ts...>()`, `Entity` asserts. This unblocks keeping the selection across Play/Stop, duplicating, and scripts finding entities.
-6. **Editor workflow (ED1–ED3).** Transform gizmo (ImGuizmo; premake already has a filter for `vendor/ImGuizmo`), Ctrl+D, focus on selection: these can start now. Click-to-select needs the entity-ID attachment from step 4.
+6. **Editor workflow (ED1–ED3).** Transform gizmo (done Oct 27, 2026), Ctrl+D, focus on selection: these can start now. Click-to-select needs the entity-ID attachment from step 4.
 
 ### Next: builds on the above
 
@@ -67,7 +78,7 @@ For making a 2D game with what exists today (the village and battle test bed sho
 
 13. **3D after the MVP.** The first slice (depth, meshes, glTF, directional/point/spot lights, picking) is the [3D renderer MVP plan](Renderer-3D-MVP-Plan) above. Done (Oct 26, 2026), with sun shadows (R14 slice). Next: the [Post-processing plan](Post-Processing-Plan) (R16), then depth of field, pixel stability and grading (#135–#137) → more of R14 (cascades, spot and point shadows) → cube maps, skybox and IBL (R15) → PBR (R12, only if a game needs it; the diorama look uses wrapped diffuse). The fixed-stage render graph v1 with hand-written transitions carried the shadow pass; the dependency-aware frame graph (RA6) comes when post-processing chains get longer than bloom and the tonemap.
 14. **Skeletal animation (AN1–AN6).** After meshes, reusing the animator from step 10.
-15. **3D physics (P9–P14).** Jolt behind the same `PhysicsEngine` API as Box2D.
+15. **3D physics (P9–P14).** Jolt behind the same `PhysicsEngine` API as Box2D. Moved up: it is now the [World collision plan](World-Collision-Plan) (WC0–WC7), above.
 16. **2D lighting (D1).** Global and point lights, smooth or banded falloff and blob shadows are in (Oct 24, 2026; still needs an MSVC build and a GPU test). Left: unlit/emissive layers, sprite normal maps, spot lights and real shadow casters, which want render targets and sprite materials (RA1, RA6, R11). The gaps found by the `StatueVillage` demo are listed with implementation notes on the [Missing features](Missing-Features) page (#87–#104); start with MF14 (runtime screenshots) so the next lighting changes can be compared with the reference.
 17. **Runtime UI (U1–U7), audio (AU1–AU4) and the systems under [More engine systems](#more-engine-systems).** Physics, UI text and audio are independent of each other once assets exist: pick the order by what the first game needs.
 
@@ -94,7 +105,9 @@ What a 2D/3D engine is usually expected to have, and where Hydro is. **Have** = 
 | VFX | Particles, trails, screen shake and flash, hit effects, weather | Planned | [Particles and VFX](#particles-and-vfx) |
 | 2D | 2D lights (global, point; smooth or banded) and blob shadows | Partly (Oct 24, 2026) | D1 |
 | Animation | Sprite animation, tweens, skeletal animation, state machines | Planned | [Animation](#animation) |
-| Physics | Box2D (2D), Jolt (3D) | Planned | [Physics](#physics-box2d), [Physics 3D](#physics-3d-jolt) |
+| Physics | Box2D (2D) | Have | [Physics](#physics-box2d) |
+| Physics | Jolt (3D): world collision, character controller, queries | Planned next: [World collision plan](World-Collision-Plan) | [Physics 3D](#physics-3d-jolt), WC0–WC7 |
+| Rendering | Occlusion fade for foreground meshes and sprites | Planned: WC5 | R21 |
 | Audio | miniaudio, sources, listener, mixer groups | Planned | [Audio](#audio) |
 | UI | In-game text, canvas, widgets | Planned | [Runtime UI](#runtime-ui) |
 | Assets | Texture loading by path | Partly | [Assets](#assets) |
@@ -103,13 +116,15 @@ What a 2D/3D engine is usually expected to have, and where Hydro is. **Have** = 
 | Platform | Windows (MSVC) | Have | — |
 | Platform | Linux build | Planned | G11 |
 
-## Recently added (October 25–26, 2026)
+## Recently added (October 25–27, 2026)
 
 | Area | What |
 | --- | --- |
 | 3D renderer | The [3D renderer MVP](Renderer-3D-MVP-Plan), merged in #129: Vulkan 1.3, render targets and dynamic rendering, render features and `RenderGraph` v1 with 2D and 3D presets, shared depth with cut-out and translucent sprites, meshes and built-in shapes, the Standard material and `.hymat`, glTF import, forward directional, point and spot lights with a scene environment, click-to-select and 3D debug lines |
 | Shadows | Sun shadows for the main light: meshes and cut-out sprites cast, sprites as drawn or facing the sun (#130, R14 slice) |
 | Test bed | The Shrine Glade, the 3D test scene ([Test bed](Test-Bed#shrine-glade)) |
+| Editor | Transform gizmo (ImGuizmo) in the Editor window: Move / Rotate / Scale, Local / World, Ctrl snaps (ED2) |
+| Docs | The [World collision plan](World-Collision-Plan): 3D ground, character controller, interaction and occlusion for the diorama scenes |
 
 ## Recently added (October 21–25, 2026)
 
@@ -171,7 +186,7 @@ What a 2D/3D engine is usually expected to have, and where Hydro is. **Have** = 
 | ID | Item | Status |
 | --- | --- | --- |
 | ED1 | Click-to-select in the Editor window (needs the entity-ID attachment, R4) | Open |
-| ED2 | Transform gizmo (ImGuizmo) for translate / rotate / scale | Open |
+| ED2 | Transform gizmo (ImGuizmo) for translate / rotate / scale | Done (Oct 27, 2026): ImGuizmo vendored in `Hydro/vendor/ImGuizmo`, compiled into Oxygen only. W / E / R / Q and **Move / Rotate / Scale** in the Editor window's menu bar, T or **Local / World**, Ctrl snaps (steps in Editor Settings > Editor Camera). Edit mode only, one entity, no undo yet (ED4) |
 | ED3 | Duplicate (Ctrl+D), focus on selection (F), keyboard shortcuts for Play / Stop | Partly: focus on selection and hierarchy search are done. Ctrl+D and the Play / Stop shortcuts are not confirmed; check the editor |
 | ED4 | Undo / redo (command stack for inspector edits, create/delete) | Open |
 | ED5 | Editor and Game windows, play controls, Console, typed inspector fields, script UI | Done (Oct 18, 2026) |
@@ -202,6 +217,7 @@ What a 2D/3D engine is usually expected to have, and where Hydro is. **Have** = 
 | R18 | **Culling and instancing**: frustum culling per view, instanced mesh draws, LOD selection later; GPU-driven culling much later | Open |
 | R19 | **Debug and editor rendering**: line renderer for 3D, wire boxes and spheres, an infinite editor grid, light and camera icons, selection outline | Open (needs D2 lines) |
 | R20 | **Skinned meshes**: joint indices and weights in the vertex layout, bone matrices in a storage buffer, skinning in the vertex shader | Open (with AN3, AN4) |
+| R21 | **Occlusion fade**: `OccluderComponent` marks foreground meshes and sprites (torii roof, tree canopy, house wall); a camera-to-player test fades them, with a screen-door dither for meshes and alpha for sprites; needs no physics | Open: [World collision plan](World-Collision-Plan#steps) WC5 |
 
 ### Tasks
 
@@ -640,7 +656,7 @@ Recommended order; the reasons and details are on [Architecture](Architecture#as
 
 ## Physics 3D (Jolt)
 
-3D physics with [Jolt Physics](https://github.com/jrouwe/JoltPhysics) (MIT, C++17, multithreaded, used in shipped games and Godot). Alternatives: [PhysX 5](https://github.com/NVIDIA-Omniverse/PhysX) (BSD-3, heavier), Bullet (older). It sits behind the same `PhysicsEngine` subsystem as Box2D: one `PhysicsScene` per runtime scene runs a 2D world, a 3D world, or both, with the same fixed timestep (P3) and the same script callbacks (P4).
+3D physics with [Jolt Physics](https://github.com/jrouwe/JoltPhysics) (MIT, C++17, multithreaded, used in shipped games and Godot). Alternatives: [PhysX 5](https://github.com/NVIDIA-Omniverse/PhysX) (BSD-3, heavier), Bullet (older). **Planned next:** the [World collision plan](World-Collision-Plan) (WC0–WC7, Oct 27, 2026) turns P9–P14 into steps for the Diorama RPG's walkable scenes: WC0 spike, WC1 static world and debug draw (P9, P10, P13), WC2 character controller and interpolation (P11, P14), WC3 model proxies (P10), WC4 queries and triggers and WC6 layers (P12). It sits behind the same `PhysicsEngine` subsystem as Box2D: one `PhysicsScene` per runtime scene runs a 2D world, a 3D world, or both, with the same fixed timestep (P3) and the same script callbacks (P4).
 
 | ID | Item | Status |
 | --- | --- | --- |
