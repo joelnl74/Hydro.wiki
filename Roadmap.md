@@ -1,8 +1,22 @@
 # Roadmap
 
-Next steps for the scene, ECS, editor, rendering, 2D, animation, core systems, runtime, assets, physics, audio and runtime UI, with status as of October 27, 2026. New work follows the [Coding conventions](Coding-Conventions).
+Next steps for the scene, ECS, editor, rendering, 2D, animation, core systems, runtime, assets, physics, audio and runtime UI, with status as of October 29, 2026. New work follows the [Coding conventions](Coding-Conventions).
 
 ## Recommended next steps
+
+### Now (Oct 29, 2026): after the Jolt MVP, HDR and script reflection
+
+Review of Oct 26-29 (PRs #138, #139). Suggested order, small fixes first:
+
+1. ~~**Quick fixes**~~ done Oct 29 (uncommitted at the time of writing): script values on duplicate [#141](https://github.com/joelnl74/Hydro/issues/141), the dangling start scene [#160](https://github.com/joelnl74/Hydro/issues/160), bloom drawn flag and freed levels [#156](https://github.com/joelnl74/Hydro/issues/156) [#157](https://github.com/joelnl74/Hydro/issues/157), the per-frame collider rebuild and kinematic mass [#148](https://github.com/joelnl74/Hydro/issues/148) [#149](https://github.com/joelnl74/Hydro/issues/149), trigger exit on destroy [#150](https://github.com/joelnl74/Hydro/issues/150), `check.sh` paths [#163](https://github.com/joelnl74/Hydro/issues/163).
+2. **Restore the scene builders or drop them from the docs** [#161](https://github.com/joelnl74/Hydro/issues/161) and rewrite the Test bed page for the field scenes [#162](https://github.com/joelnl74/Hydro/issues/162): every later step tests in these scenes.
+3. ~~**Script reflection V2**~~ done Oct 29 (uncommitted at the time of writing): vectors, strings, asset handles [#144](https://github.com/joelnl74/Hydro/issues/144), `HY_PROPERTY` arguments [#145](https://github.com/joelnl74/Hydro/issues/145), live edits [#146](https://github.com/joelnl74/Hydro/issues/146), registration in `OnInit` [#147](https://github.com/joelnl74/Hydro/issues/147), generator [#142](https://github.com/joelnl74/Hydro/issues/142). Left: keep unknown values and rename aliases [#143](https://github.com/joelnl74/Hydro/issues/143), before many scenes save properties.
+4. **Entity hierarchy, then the runtime UI MVP** ([#95](https://github.com/joelnl74/Hydro/issues/95) -> [#164](https://github.com/joelnl74/Hydro/issues/164)): the new `UI*` components need parents for layout. Bitmap pixel font, canvas with integer scaling, anchored rects, image / text / button, keyboard navigation; rebuild the inventory and battle menus and a dialogue box on it.
+5. **Terrain MVP** [#155](https://github.com/joelnl74/Hydro/issues/155) for the V9 re-stage (independent of 4, can run alongside).
+6. **Editor undo / redo** [#165](https://github.com/joelnl74/Hydro/issues/165): the field scenes are edited by hand now, so this is the biggest workflow win.
+7. **Jolt completion**: 3D collision events [#152](https://github.com/joelnl74/Hydro/issues/152), moving platforms [#153](https://github.com/joelnl74/Hydro/issues/153), WC4–WC7 and rigid bodies [#154](https://github.com/joelnl74/Hydro/issues/154).
+8. Then: audio (Roadmap Audio, nothing yet), tests and CI [#74](https://github.com/joelnl74/Hydro/issues/74) (the generator's `--check` and scene round trips), the diorama look: depth of field [#135](https://github.com/joelnl74/Hydro/issues/135), pixel stability [#136](https://github.com/joelnl74/Hydro/issues/136), grading [#137](https://github.com/joelnl74/Hydro/issues/137).
+
 
 Updated October 20, 2026, now that RAII and the deletion queue (A3, A4) are in. Every GPU object frees itself and nothing waits for the GPU mid-frame, so render targets, pipelines and descriptor sets can be replaced freely. That makes this the cheapest time to rework the render pipeline (R3, RA1–RA4) before 3D, 2D lighting and post-processing are built on it.
 
@@ -23,9 +37,9 @@ The plan for the first 3D renderer is the [3D renderer MVP plan](Renderer-3D-MVP
 
 Next for the 3D renderer: the [Post-processing plan](Post-Processing-Plan) (R16, Diorama RPG H7), on branch `dev/hdr`. Warm lamps, candles and spells glowing against cool shade while the pixel art stays crisp. Decided: `RGBA16F` scene colour in the 3D preset only, manual exposure and the **Khronos PBR Neutral** tonemap (keeps the palette), restrained bloom with a soft threshold, emissive sprites, HUD and debug lines after the tonemap; the look is **per scene**, shareable through **render profile** assets (`.hyrender`). In this order:
 
-1. P1 HDR scene colour, exposure, Neutral tonemap, the output pass for HUD and debug lines ([#131](https://github.com/joelnl74/Hydro/issues/131)): written, checked in the editor (Oct 27)
-2. P2 bloom ([#102](https://github.com/joelnl74/Hydro/issues/102)): written, checked in the editor (Oct 27)
-3. P3 emissive sprites and particles ([#132](https://github.com/joelnl74/Hydro/issues/132)): written, checked in the editor (Oct 27)
+1. P1 HDR scene colour, exposure, Neutral tonemap, the output pass for HUD and debug lines ([#131](https://github.com/joelnl74/Hydro/issues/131)): **done**, merged in #138 (Oct 28)
+2. P2 bloom ([#102](https://github.com/joelnl74/Hydro/issues/102)): **done**, merged in #138 (Oct 28); follow-ups [#156](https://github.com/joelnl74/Hydro/issues/156), [#157](https://github.com/joelnl74/Hydro/issues/157) fixed Oct 29
+3. P3 emissive sprites and particles ([#132](https://github.com/joelnl74/Hydro/issues/132)): merged in #138; open: the 2D light buffer darkens emission (#87), HUD sprites and unlit particles don't bloom ([#159](https://github.com/joelnl74/Hydro/issues/159))
 4. P4 per-scene look and render profiles ([#133](https://github.com/joelnl74/Hydro/issues/133)): written, checked in the editor (Oct 27)
 5. P5 Shrine Glade tuning, captures and performance, alongside the others ([#134](https://github.com/joelnl74/Hydro/issues/134)): Day / Dusk / Night profiles, emission and placeholders written (Oct 27); captures left
 
@@ -39,6 +53,8 @@ The Shrine Glade and Farm Village walk on `DioramaGround`: the top of built-in s
 2. WC1 `PhysicsScene3D`, collider components, collision from built-in shapes, collider outlines
 3. WC2 character controller with interpolation; migrate both field scenes; delete `DioramaGround`
 4. WC3 model collision proxies; WC4 3D queries and triggers, interaction on queries; WC5 occlusion fade (needs no physics, can run alongside); WC6 layer matrix, settings and scene warnings; WC7 NPCs and followers
+
+**Status (Oct 29, 2026):** WC0–WC3 done and merged in #139 (`PhysicsScene3D`, 3D collider components, `CharacterBodyComponent` on `CharacterVirtual`, `_COL` / `_WALK` proxies, `Raycast`, `OverlapSphere`, character triggers); open: [#152](https://github.com/joelnl74/Hydro/issues/152), [#153](https://github.com/joelnl74/Hydro/issues/153), WC4–WC7 [#154](https://github.com/joelnl74/Hydro/issues/154), bugs [#148](https://github.com/joelnl74/Hydro/issues/148)–[#151](https://github.com/joelnl74/Hydro/issues/151).
 
 Do WC0 now, and WC1–WC3 before the V9 re-stage; the current scenes migrate almost for free, so author collision only for the new V9 terrain.
 
@@ -94,7 +110,8 @@ What a 2D/3D engine is usually expected to have, and where Hydro is. **Have** = 
 | Scene | ECS (EnTT), UUIDs, scenes and prefabs (YAML), play mode | Have | [Scene](#scene), [ECS](#ecs) |
 | Scene | Hierarchy, nested/overridable prefabs, additive scenes | Planned | S3, G3, G4 |
 | Scripting | Native C++ scripts by name | Have | E1, E7 |
-| Scripting | Game DLL reload, script fields; a managed language (C# or Lua) | Planned | E7, G1 |
+| Scripting | Script fields (`HY_PROPERTY`: `bool`, `int`, `float`) | Have (V1, Oct 28) | E7, [#144](https://github.com/joelnl74/Hydro/issues/144) |
+| Scripting | Game DLL reload; a managed language (C# or Lua) | Planned | E7, G1 |
 | Editor | Editor/Game windows, inspector, project window, console, themes | Have | [Editor](#editor-oxygen) |
 | Editor | Picking, gizmos, undo/redo, sprite and texture editors | Planned | ED1–ED4, D4, D5 |
 | Rendering | Vulkan frame loop, render views, batched textured sprites, hot-reloaded shaders | Have | [Rendering](#rendering) |
@@ -106,7 +123,7 @@ What a 2D/3D engine is usually expected to have, and where Hydro is. **Have** = 
 | 2D | 2D lights (global, point; smooth or banded) and blob shadows | Partly (Oct 24, 2026) | D1 |
 | Animation | Sprite animation, tweens, skeletal animation, state machines | Planned | [Animation](#animation) |
 | Physics | Box2D (2D) | Have | [Physics](#physics-box2d) |
-| Physics | Jolt (3D): world collision, character controller, queries | Planned next: [World collision plan](World-Collision-Plan) | [Physics 3D](#physics-3d-jolt), WC0–WC7 |
+| Physics | Jolt (3D): world collision, character controller, queries | Have (MVP, WC0–WC3, Oct 28); WC4–WC7 open [#154](https://github.com/joelnl74/Hydro/issues/154) | [Physics 3D](#physics-3d-jolt), WC0–WC7 |
 | Rendering | Occlusion fade for foreground meshes and sprites | Planned: WC5 | R21 |
 | Audio | miniaudio, sources, listener, mixer groups | Planned | [Audio](#audio) |
 | UI | In-game text, canvas, widgets | Planned | [Runtime UI](#runtime-ui) |
@@ -115,6 +132,15 @@ What a 2D/3D engine is usually expected to have, and where Hydro is. **Have** = 
 | Runtime | Standalone executable, build from the editor | Planned | [Runtime](#runtime) |
 | Platform | Windows (MSVC) | Have | — |
 | Platform | Linux build | Planned | G11 |
+
+## Recently added (October 27–29, 2026)
+
+| Area | What |
+| --- | --- |
+| Scripting | Script reflection V1: `HY_SCRIPT()` / `HY_PROPERTY()`, `Tools/ReflectionGenerator` (pre-build step), `bool` / `int` / `float` fields in the inspector, saved per binding ([#96](https://github.com/joelnl74/Hydro/issues/96)); scripts registered under their class names |
+| Physics 3D | Jolt MVP (#139): `PhysicsEngine` Jolt setup, `PhysicsScene3D`, box / sphere / capsule / cylinder / mesh colliders, `CharacterBodyComponent` (stairs, slopes, ledges), model collision proxies (`_COL`, `_WALK`), `Physics3D::Raycast` / `OverlapSphere`, character triggers; both field scenes walk on it |
+| Rendering | HDR scene colour, exposure, PBR Neutral tonemap, bloom, emissive sprites, render profiles (`.hyrender`) and the scene Look (#138) |
+| Test bed | Farm Village (medieval village kit), Battle with the shrine maiden |
 
 ## Recently added (October 25–27, 2026)
 
@@ -165,7 +191,7 @@ What a 2D/3D engine is usually expected to have, and where Hydro is. **Have** = 
 | --- | --- | --- |
 | S1 | `DestroyEntity`, `DuplicateEntity`, `GetEntityByUUID`; make the registry private and expose `View<Ts...>()` | Partly (Oct 2026): `DuplicateEntity` and `GetEntityByUUID` are done. Left: the private registry with `View<Ts...>()` ([#42](https://github.com/joelnl74/Hydro/issues/42)) |
 | S2 | `OnUpdateRuntime(dt)` / `OnUpdateEditor(dt, camera)` / `OnViewportResize`; render camera from a primary `CameraComponent` | Done (Oct 18, 2026): `Scene::OnUpdateRuntime(dt)` (scripts + engine systems), `OnUpdateEditor(dt)` (engine systems only), `OnViewportResize`, `GetPrimaryCameraEntity`. Render submission stays in `SceneRenderer`, so the editor camera goes to `SceneRenderer::RenderEditor(camera)` and `RenderRuntime()` draws through the primary `CameraComponent` |
-| S3 | Hierarchy: `RelationshipComponent` + world-transform propagation with a dirty flag; real tree and properties panel in the editor | Open See [Missing features](Missing-Features) MF10: #95 |
+| S3 | Hierarchy: `RelationshipComponent` + world-transform propagation with a dirty flag; real tree and properties panel in the editor | Partly (Oct 29, 2026), H1a + H1b of the [Hierarchy and UI plan](Hierarchy-and-UI-Plan): `RelationshipComponent`, the entity list kept in depth-first order (`SceneHierarchy`), `SetParent` / `MoveEntity` keeping world positions, subtree destroy and duplicate, load repair, validation; `WorldTransformComponent` resolved every frame without a dirty flag (the plan replaces the dirty flag), `Get/SetWorldTransform`. Left: moving the readers over (H2), the editor tree and prefab subtrees (H3). [Missing features](Missing-Features) MF10: #95 |
 | S4 | Serialization of Tag, ID, Transform, Sprite, Camera | Done: scenes (`.hyscene`) and prefabs (`.hyprefab`) as YAML, including `CameraComponent` |
 | S5 | Play mode: copy the editor scene into a runtime scene on Play and discard it on Stop | Done (Oct 18, 2026): `Scene::Copy`; Oxygen's Play / Pause / Step / Stop in the top bar; separate Editor (editor camera) and Game (primary camera) windows |
 
@@ -179,7 +205,7 @@ What a 2D/3D engine is usually expected to have, and where Hydro is. **Have** = 
 | E4 | Components: `CameraComponent`, textured sprites, `MeshComponent`, cached world matrix; one component type list for serialization, editor and scene copy | Partly: `CameraComponent`; textured sprites (Oct 20, 2026; by path until AS3); `CopyableComponents` is the list `Scene::Copy` uses (Oct 18, 2026). Serialization and the editor don't use it yet; the component registry (A6) replaces it |
 | E5 | Ordered systems: scripts → physics → transform propagation → render submission | Done (Oct 2026): `SystemContext` and numbered stages in `Scene::OnUpdateRuntime`: scripts, physics, sprite animation, transforms. There is no registered scheduler; applications can't add stages yet. See [Scene, ECS and systems](Scene-and-ECS) |
 | E6 | Safe handles: `Entity` asserts the handle is valid and the component exists | Done (Oct 2026): asserts, `IsValid()`, const overloads of `GetComponent` / `HasComponent` |
-| E7 | User scripts: `ScriptRegistry` (save scripts by name, add them in the editor), then a game module DLL with script reload, then script fields in the inspector (see [Components](Components#where-scripts-go-next)) | Partly: `ScriptRegistry` done (Oct 18, 2026) See [Missing features](Missing-Features) MF11: #96 Hook list: [Scriptable entity](Scriptable-Entity). |
+| E7 | User scripts: `ScriptRegistry` (save scripts by name, add them in the editor), then a game module DLL with script reload, then script fields in the inspector (see [Components](Components#where-scripts-go-next)) | Partly: `ScriptRegistry` done (Oct 18, 2026); script fields V1 done (Oct 28, 2026: `HY_SCRIPT` / `HY_PROPERTY`, [#96](https://github.com/joelnl74/Hydro/issues/96)); game module DLL open See [Missing features](Missing-Features) MF11: #96 Hook list: [Scriptable entity](Scriptable-Entity). |
 
 ## Editor (Oxygen)
 
@@ -660,20 +686,20 @@ Recommended order; the reasons and details are on [Architecture](Architecture#as
 
 | ID | Item | Status |
 | --- | --- | --- |
-| P9 | Add Jolt as a submodule (premake static lib); `PhysicsScene3D` (a `JPH::PhysicsSystem`) created with the runtime scene; Jolt's job system on the `JobScheduler` (C3) or its own thread pool at first | Open |
-| P10 | Components: `RigidbodyComponent` (static / dynamic / kinematic, mass, damping, axis locks), `BoxColliderComponent`, `SphereColliderComponent`, `CapsuleColliderComponent`, `MeshColliderComponent` (convex or static triangle mesh, from the mesh asset) | Open (needs R9 for mesh colliders) |
-| P11 | Character controller (`JPH::CharacterVirtual`): move and slide, slopes, steps, ground detection; `CharacterControllerComponent` | Open |
+| P9 | Add Jolt as a submodule (premake static lib); `PhysicsScene3D` (a `JPH::PhysicsSystem`) created with the runtime scene; Jolt's job system on the `JobScheduler` (C3) or its own thread pool at first | Done (Oct 28, #139) except the job system (single-threaded) |
+| P10 | Components: `RigidbodyComponent` (static / dynamic / kinematic, mass, damping, axis locks), `BoxColliderComponent`, `SphereColliderComponent`, `CapsuleColliderComponent`, `MeshColliderComponent` (convex or static triangle mesh, from the mesh asset) | Partly: the collider components incl. `MeshColliderComponent` done (Oct 28); `RigidbodyComponent` open ([#154](https://github.com/joelnl74/Hydro/issues/154)) |
+| P11 | Character controller (`JPH::CharacterVirtual`): move and slide, slopes, steps, ground detection; `CharacterControllerComponent` | Done as `CharacterBodyComponent` / `CharacterBody` (Oct 28); riding moving bodies [#153](https://github.com/joelnl74/Hydro/issues/153) |
 | P12 | Shared physics API for 2D and 3D: collision layers and a layer matrix in project settings, `PhysicsMaterial` asset (friction, restitution), raycasts, shape casts and overlaps, triggers | Open |
 | P13 | Debug draw through Jolt's `DebugRenderer` into the 3D line batch (R19) | Open |
 | P14 | Interpolate rendered transforms between fixed steps (2D and 3D), so motion is smooth at any frame rate | Open (2D bodies are not interpolated yet) |
 
 ### Tasks
 
-- [ ] `Hydro/vendor/JoltPhysics` submodule, premake project (`USE_SSE4_2`, `JPH_DEBUG_RENDERER` in Debug)
+- [x] `Hydro/vendor/JoltPhysics` submodule, premake project (`USE_SSE4_2`, `JPH_DEBUG_RENDERER` in Debug)
 - [ ] Broad-phase layers (static, moving) and object layers from the project's collision layers
 - [ ] Bodies created for every `RigidbodyComponent` when the physics scene starts; transforms written back after each step
-- [ ] Contact listener → `OnCollisionBegin/End`, `OnTriggerBegin/End` after the step (same as P4)
-- [ ] `Physics::Raycast`, `SphereCast`, `OverlapSphere` with layer masks
+- [ ] Contact listener ([#152](https://github.com/joelnl74/Hydro/issues/152)) → `OnCollisionBegin/End`, `OnTriggerBegin/End` after the step (same as P4)
+- [ ] `Physics::Raycast`, `SphereCast`, `OverlapSphere` with layer masks (`Raycast`, `OverlapSphere` done; `SphereCast` [#154](https://github.com/joelnl74/Hydro/issues/154))
 - [ ] Character controller component and a sample first-person script
 - [ ] Debug draw toggle in the Editor's View menu; body count and step time in Stats
 

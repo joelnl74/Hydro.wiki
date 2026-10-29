@@ -2,7 +2,7 @@
 
 Every engine component, what it's for, which systems use it, and how to attach native scripts. For the rules behind them (components are data, behaviour lives in systems, frame order), see [Scene, ECS and systems](Scene-and-ECS). For writing scripts (lifecycle, every hook, what a script may call) see [Scriptable entity](Scriptable-Entity). This page lives only in the wiki; it describes the code as of October 25, 2026.
 
-Engine components live in `Hydro/src/Hydro/Scene/Components/Components.h`, except `NativeScriptComponent`, which is in `Scene/ScriptableEntity.h`.
+Engine components live in `Hydro/src/Hydro/Scene/Components/Components.h`, except `NativeScriptComponent`, which is in `Scene/Scripting/ScriptableEntity.h`.
 
 ## At a glance
 
@@ -10,7 +10,9 @@ Engine components live in `Hydro/src/Hydro/Scene/Components/Components.h`, excep
 | --- | --- | --- | --- | --- |
 | `TagComponent` | The entity's name | Yes | Yes | Name field at the top |
 | `IDComponent` | The entity's `UUID` | Yes | Yes (same UUID) | Shown read-only |
-| `TransformComponent` | Position, rotation, scale | Yes | Yes | Yes |
+| `RelationshipComponent` | The entity's parent (`UUID`); none = a root | Scenes: yes. Prefabs: ignored (instantiated as a root) | Yes | No (set it through the scene; the Hierarchy window's tree comes with H3) |
+| `TransformComponent` | Position, rotation, scale, relative to the parent (local) | Yes | Yes | Yes |
+| `WorldTransformComponent` | The transform in the world (derived from the hierarchy) | No | No (recomputed) | No |
 | `SpriteRendererComponent` | A coloured, optionally textured quad; a sprite of a sheet | Yes (texture by handle, sprite by name) | Yes (shares the texture) | Yes: colour, texture (pick or drop), tiling or sprite, flip, facing, alpha mode (Default / Cut-out / Translucent: how it draws with shared depth, M3), Overlay (HUD: drawn last, unlit, no depth test), cast shadows (sun shadows), emission colour and intensity |
 | `SpriteAnimatorComponent` | Plays named clips on the sprite | Yes (`.hyanim` handle, start clip, play on start, speed; not the play state) | Yes (shares the set; play state starts fresh) | Yes: animations (pick or drop), start clip, play on start, speed |
 | `MeshComponent` | A static 3D mesh: a built-in shape with its sizes (M4) or an imported model (`.gltf` / `.glb`, M5), with a Standard material per slot | Yes (model handle, shape, size, steps / segments, material slots: asset handle and inline settings, cast shadows) | Yes (shares the cached mesh and material) | Yes: **Mesh** section with the model field (or the shape, size, steps / segments), the material slots (asset field or **Save as Material Asset**, or the model's own materials), albedo and emissive textures, tint, tiling, emission, alpha cut-off, filter, cast shadows |
@@ -22,7 +24,7 @@ Engine components live in `Hydro/src/Hydro/Scene/Components/Components.h`, excep
 | `BoxCollider2DComponent` | A rectangle that collides or senses overlaps | Yes | Yes | Yes: offset, size, material, sensor |
 | `CircleCollider2DComponent` | A circle that collides or senses overlaps | Yes | Yes | Yes: offset, radius, material, sensor |
 | `ParticleEmitter2DComponent` | Emits 2D particles (settings only; the particles live in the scene's `ParticleScene`) | Yes (every setting) | Yes | Yes: emission, particles at birth, over lifetime, look, light, cleanup |
-| `NativeScriptComponent` | C++ scripts attached to the entity | Yes, by registered name | Bindings only (new instances) | Yes: list, remove, **Add Script** |
+| `NativeScriptComponent` | C++ scripts attached to the entity | Yes, by registered name, with their `HY_PROPERTY` values | Bindings and their values on Play and Duplicate (new instances) | Yes: list, remove, **Add Script**, exposed fields |
 
 "Copied on Play" means `Scene::Copy` takes it into the runtime scene (the `CopyableComponents` list, plus Tag, ID and script bindings). `DuplicateEntity` uses the same list.
 
@@ -60,7 +62,24 @@ Engine components live in `Hydro/src/Hydro/Scene/Components/Components.h`, excep
 
 - Added by `Scene::CreateEntity` (new random ID) or `CreateEntityWithUUID` (a given one, used when loading).
 - Loading a scene keeps saved IDs; instantiating a prefab gives a new one, so copies never clash. `Scene::Copy` keeps them, so an entity has the same ID in the editor scene and in the play copy.
-- Refer to other entities by `UUID` (or `Entity`), never by pointer. There's no `Scene::GetEntityByUUID` yet (Roadmap S1).
+- Refer to other entities by `UUID` (or `Entity`), never by pointer. Find one with `Scene::GetEntityByUUID`.
+
+### RelationshipComponent
+
+`UUID Parent`: the entity's parent in the scene's hierarchy (Roadmap S3, Oct 29, 2026). An entity without the component is a root; the component is removed rather than set to 0.
+
+- Change it only through the scene: `Scene::SetParent(child, parent)` and `Scene::MoveEntity`. They keep the scene's entity list in depth-first order (a parent first, then its whole subtree), which the hierarchy relies on. Writing `Parent` directly breaks that.
+- Saved as `RelationshipComponent: { Parent: <uuid> }` (roots write nothing). Loading a scene repairs impossible parents (missing, the entity itself, a cycle) by making the entity a root, with a warning.
+- Read the tree with `GetParent`, `GetChildren`, `HasChildren`, `GetSubtree`, `IsAncestorOf`, `GetDepth`. `DestroyEntity` takes the children with it.
+- `TransformComponent` is relative to the parent; `WorldTransformComponent` holds the result. `Scene::SetParent` keeps the child where it is in the world by default (`keepWorldTransform`), and so does `MoveEntity`. `DuplicateEntity` copies the whole subtree.
+- Rendering, physics and the gizmo still read `TransformComponent` until H2 of the [Hierarchy and UI plan](Hierarchy-and-UI-Plan), so on screen a parent doesn't move its children yet. See [Scene and ECS](Scene-and-ECS#hierarchy).
+
+### WorldTransformComponent
+
+`Matrix`, plus `Translation`, `Rotation` (a quaternion) and `Scale` split from it: the entity's transform in the world, its `TransformComponent` combined with every ancestor's.
+
+- Derived data: added and removed together with the `TransformComponent` (registry signals), written only by `Scene::ResolveTransforms` (stage 4 in both updates, the start of the game, the start of rendering). Never saved, copied on Play or shown in the inspector; don't write it.
+- Read it wherever the position in the world matters (rendering, physics, particles: migrated in H2). It is as of the last `ResolveTransforms`; `Scene::GetWorldTransform(entity)` is always current, and `Scene::SetWorldTransform(entity, matrix)` places an entity in the world (it warns and returns false when the result would need shear).
 
 ### TransformComponent
 
@@ -205,7 +224,7 @@ Emits 2D particles at the entity's position while the game runs. **Settings only
 | Shape | `Shape` (`Point`), `ShapeSize` (0.5, 0.5) | `Point`, `Circle` (radius `ShapeSize.x`) or `Box` (`ShapeSize` width x height), around the entity's position. A cone is a `Point` with a narrow `Spread` |
 | At birth | `Lifetime` (0.5–1 s), `Speed` (1–2), `Direction` (90°, up), `Spread` (30° either side), `StartSize` (0.1–0.2), `StartRotation` (0), `AngularVelocity` (0) | Ranges are `FloatRange` (Min, Max): each particle picks a value between them. Saved as `[Min, Max]` |
 | Over lifetime | `StartColor` (white), `EndColor` (white, alpha 0), `EndSizeScale` (1), `Gravity` (0, 0), `Drag` (0), `Turbulence` (0) | Colour and size go from start to end over each particle's life (curves are V3). `Turbulence` is a random push, for wandering fireflies |
-| Look | `Texture` (0 = soft dot), `SpriteIndex`, `Blend` (`Alpha` / `Additive`), `Lighting` (`Lit` / `Unlit`), `SortOrder` (0), `EmissionIntensity` (0) | Sorted with sprites by `SortOrder`. `EmissionIntensity`: each particle's colour times this is added after the lighting (sparks, embers; blooms above about 1). Unlit + Additive = emissive (V4) |
+| Look | `Texture` (0 = soft dot), `SpriteIndex`, `Blend` (`Alpha` / `Additive`), `Lighting` (`Lit` / `Unlit`), `Space` (`Ground` / `View`), `SortOrder` (0), `EmissionIntensity` (0) | Sorted with sprites by `SortOrder`. `EmissionIntensity`: each particle's colour times this is added after the lighting (sparks, embers; blooms above about 1). Unlit + Additive = emissive (V4). `Space`: `Ground` (default) spreads the particles' 2D offsets over the floor (x, y); `View` spreads them over the camera's right and up, so a burst faces a tilted 3D camera (the battle's hit sparks and dust). A top-down camera draws both the same |
 | Light | `LightRadius` (0 = none), `LightIntensity` (1), `MaxLights` (0) | Optional point lights on the youngest particles (V4). Glow never depends on this |
 | Cleanup | `DestroyWhenFinished` (off) | One-shot effects: the entity is destroyed once it stopped emitting and no particles are left (V5) |
 
@@ -230,7 +249,7 @@ A static mesh drawn by `Renderer3D` into the shared depth buffer (M4 of the [3D 
 
 ### NativeScriptComponent
 
-A list of C++ scripts for one entity. Each entry holds its registered name, a factory function and, once the game runs, the script instance (on the heap). Saved as `NativeScriptComponent: { Scripts: [Spin, Bob] }`. See [Native scripts](#native-scripts) below.
+A list of C++ scripts for one entity. Each entry holds its registered name, a factory function, its `Properties` (the values of the script's `HY_PROPERTY` fields for this entity, filled with the class defaults when bound) and, once the game runs, the script instance (on the heap). Saved as `NativeScriptComponent: { Scripts: [ { Name: DioramaWalkScript, Properties: { m_Speed: 3.5 } }, { Name: SpinScript } ] }` (the older list of plain names still loads). The values are pushed into the instance before `OnCreate`. See [Native scripts](#native-scripts) below.
 
 ## Native scripts
 
@@ -371,5 +390,5 @@ Recommended next steps for user scripts, in order:
 
 1. **Script registry** — done: scripts have names, are saved with scenes, and can be added in the editor.
 2. **Game module.** Move game scripts out of the editor into their own project, built as a DLL the editor loads (and the game runtime links). The module exports one function that registers its scripts with `ScriptRegistry`. This separates game code from editor code, and lets the editor unload, rebuild and reload scripts without restarting: on reload, stop play mode, unload the DLL, load the new one, and re-bind every `NativeScriptComponent` entry by name (the factories change, the names don't).
-3. **Script fields.** Let a script describe its editable variables (name, type, pointer offset, e.g. with a small `HY_SCRIPT_FIELD(m_Speed)` macro). Store their values per entity in the `NativeScriptComponent` entry, show them in the inspector, save them with the scene, and copy them into the instance before `OnCreate`.
+3. **Script fields** — done (V1 Oct 28, V2 Oct 29, 2026): `HY_SCRIPT()` / `HY_PROPERTY(...)` and a generator (`Tools/ReflectionGenerator`); `bool`, `int`, `float`, vectors, colours, strings and asset handles per entity, with ranges, tooltips, labels, read-only and hidden fields; live values and edits during Play. Next: enums and entity references, rename aliases ([#143](https://github.com/joelnl74/Hydro/issues/143)). See [Scene, ECS and systems](Scene-and-ECS#script-reflection-hy_script--hy_property-oct-28-2026).
 4. **Later, a managed or embedded language** (C# with Mono/.NET hosting, or Lua) behind a `ScriptEngine` subsystem, if C++ scripts become too slow to iterate on. Steps 1–3 carry over: names, per-entity fields and the same component.

@@ -1,6 +1,6 @@
 # Subsystems: startup, shutdown and naming
 
-> Mirrors [`docs/Subsystems.md`](https://github.com/joelnl74/Hydro/blob/main/docs/Subsystems.md) in the repository, which is the source of truth. Updated October 25, 2026.
+> Mirrors [`docs/Subsystems.md`](https://github.com/joelnl74/Hydro/blob/main/docs/Subsystems.md) in the repository, which is the source of truth.
 
 Every engine-wide service in Hydro (logging, time, events, the window, the renderer, and later audio, scripting and assets) is a **subsystem**. Subsystems are started and stopped explicitly, in one place, in a fixed order. Nothing important happens in a constructor or destructor, so the order is always visible in the code and never depends on when C++ happens to destroy a static or a member.
 
@@ -108,7 +108,7 @@ And:
 - **Platform implementations** are `<Platform><Name>`: `WindowsWindow`, `VulkanRendererContext`, `VulkanAllocator`. Engine code talks to the platform-free name.
 - **Configuration** follows [Resource creation](Resource-Creation#naming): `<Name>Specification` passed to `Init` (`WindowSpecification`, `ApplicationSpecification`) and fixed for the subsystem's lifetime; `<Name>Settings` for live options changed while running through `Get<...>Settings` / `Set<...>Settings` (`RendererSettings`); `<Name>Config` only for what is saved to disk (`ProjectConfig`, which holds a `RendererSettings`).
 - **Capabilities** a subsystem discovers at `Init` (what the hardware supports) are `<Name>Capabilities` (`RendererCapabilities`), read-only.
-- **Per-scene counterparts** of a subsystem take the `Scene` prefix or suffix (`SceneRenderer` submits one scene to the `Renderer`; `PhysicsScene` is one scene's Box2D world, hosted by the `PhysicsEngine`). They are owned by a layer or scene, not by `Application`.
+- **Per-scene counterparts** of a subsystem take the `Scene` prefix or suffix (`SceneRenderer` submits one scene to the `Renderer`; `PhysicsScene` is one scene's Box2D world and `PhysicsScene3D` its Jolt world, both hosted by the `PhysicsEngine`). They are owned by a layer or scene, not by `Application`.
 
 ### Names we checked
 
@@ -125,12 +125,19 @@ Every current name was checked against the table. Only one changed:
 | `Project` | Keep | Data the application opens and closes (`Load`/`New`, `Close`), not a subsystem |
 | `SceneRenderer` | Keep | Per-scene counterpart of `Renderer` |
 | `ScriptRegistry` | New, not a subsystem | A name → script lookup table. It has no lifecycle or OS/GPU resources (a function-local static, filled before scenes load), so it isn't a `Manager` subsystem; becomes part of a `ScriptEngine` if one is added |
+| `ScriptTypeInfo`, `ScriptProperty`, `ScriptRegistration<T>` | Kept (Oct 28, 2026) | Script reflection data: `...Info` is read-only output about a type (the struct-suffix table), `ScriptProperty` is a plain description, `ScriptRegistration` is the builder `Register<T>` returns. Not a `...Specification`: nothing is created from them |
+| `ReflectionGenerator` (`Tools/`) | Kept | A doer (`-or`) build tool, not engine code |
 | `Texture2D` | New, a resource (Oct 20, 2026) | A texture sprites are drawn with, made from `ImageSpecification` + `TextureProperties`; `LoadFromFile` shares textures by file until the `AssetManager` takes that over. Named for what it is, like `RenderView` |
 | `AssetHandle` | New (Oct 24, 2026), a value | `using AssetHandle = UUID;`: names an asset file across renames and moves; components will hold one instead of a `Ref<Texture2D>` |
-| `PhysicsEngine` | New (Oct 24, 2026), a subsystem | Runtime-style (`Engine`): it hosts the Box2D physics library. Position 7, after `AssetManager`. The simulation is per scene (`PhysicsScene`), not here |
+| `PhysicsEngine` | New (Oct 24, 2026), a subsystem | Runtime-style (`Engine`): it hosts the Box2D and (Oct 28, 2026) Jolt physics libraries. Position 7, after `AssetManager`. The simulation is per scene (`PhysicsScene`, `PhysicsScene3D`), not here |
+| `PhysicsScene3D` | New (Oct 28, 2026), per-scene | The scene's Jolt world: the 3D counterpart of `PhysicsScene`, owned by `Scene` while it runs |
+| `Physics3D`, `CharacterBody` | New (Oct 28, 2026), facades | What game code asks of the 3D world (queries) and of a character (move, ground), like `Physics2D`. Not `CharacterController` (the plan's name): `Controller` is a name we don't use; it is the character's body, and the component is `CharacterBodyComponent` |
+| `ColliderShapes`, `ColliderShape` | New (Oct 28, 2026), a helper and its data | The 3D collider components as shapes in the entity's space; in `Scene/` so the physics world and the editor outlines share one definition without the renderer depending on `Physics/` |
 | `AssetManager` | New (Oct 24, 2026), a subsystem | Registry-style (`Manager`): others look assets up by handle. Position 6, after `Renderer` |
 | `AssetRegistry` | New, data | The handle ↔ path table the manager holds; not a subsystem and not a `Manager` (no lifecycle), rebuilt by scanning |
 | `AssetMetadata`, `AssetScanInfo` | New, plain structs | What is known about one asset; what a scan found (`Info` = output, see [Resource creation](Resource-Creation#naming)) |
+| `WorldTransformComponent`, `TransformMath` | New (Oct 29, 2026) | The derived counterpart of `TransformComponent`, named for what it holds (`World` vs. local), as Unity's `localToWorld` / Hazel's world transform; the maths is a class of static functions named for its domain (`TransformMath`, like `Camera::Orthographic`), not `TransformUtils` / `Helper`. `Scene::ResolveTransforms` (not `UpdateTransforms`): it derives values, it doesn't step anything |
+| `RelationshipComponent`, `SceneHierarchy` | New (Oct 29, 2026) | The parent link (`Relationship`, the usual name for parent / child data, e.g. Hazel's) and the hierarchy's rules over a list, named for what they are about (`Scene` + `Hierarchy`). Not `HierarchySystem` (no `...System`) and not `SceneGraph` (Hydro has no graph of nodes: the tree lives in the entity list) |
 | `Prefab` | New (Oct 25, 2026), an asset | A `.hyprefab` read into memory (`Asset` subclass, like `SpriteAnimationSet`); named for what it is. Instantiating stays in `PrefabSerializer` |
 | `AssetMetaSerializer` | New, a doer | Reads and writes where a file keeps its handle (its first line, or the `.hymeta` sidecar), like `SceneSerializer` |
 | `Asset` | New, a base class | Base of the asset types the manager loads (`Texture2D`); holds the handle only |
@@ -164,7 +171,7 @@ Every current name was checked against the table. Only one changed:
 | Assets | `AssetManager` | Started (Oct 24, 2026): handles, registry, scan, texture loading and cache, components and the project's start scene by handle, move / delete that keep handles ([Asset system](Architecture#asset-system)) | 6, after `Renderer` (GPU assets need the device) |
 | Audio | `AudioEngine` | Planned | after `AssetManager` |
 | Scripting | `ScriptEngine` | Planned | after `AssetManager`, before the client's `OnInit` |
-| Physics | `PhysicsEngine` (per scene: `PhysicsScene`) | Started (Oct 24, 2026): Box2D v3.1.1 linked, assert hook, length unit, a Debug-build self test. Each runtime scene owns a `PhysicsScene` that steps at a fixed 60 Hz and delivers collision and trigger events to scripts | after `AssetManager` (there is no `ScriptEngine` yet) |
+| Physics | `PhysicsEngine` (per scene: `PhysicsScene`, `PhysicsScene3D`) | Started (Oct 24, 2026): Box2D v3.1.1 linked, assert hook, length unit, a Debug-build self test. Jolt v5.6.0 (Oct 28, 2026): allocator, trace and assert hooks, type registration, a Debug-build self test. Each runtime scene owns a `PhysicsScene` and a `PhysicsScene3D` that step at a fixed 60 Hz and deliver collision and trigger events to scripts | after `AssetManager` (there is no `ScriptEngine` yet) |
 
 ## Adding a subsystem
 

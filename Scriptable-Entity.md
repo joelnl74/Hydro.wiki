@@ -1,14 +1,19 @@
 # Scriptable entity: lifecycle, events and overrides
 
-`ScriptableEntity` (`Hydro/Scene/ScriptableEntity.h`) is the base class of native C++ gameplay scripts. A script is behaviour for **one entity**: it is created by the scene, gets its entity, and has its virtual functions called at fixed moments of the frame. This page lists those moments, every function you can override, what a script may call, and what is not there yet. For the data side (`NativeScriptComponent`, saving, the play copy) see [Scene, ECS and systems](Scene-and-ECS#scripts) and [Components](Components).
+`ScriptableEntity` (`Hydro/Scene/Scripting/ScriptableEntity.h`) is the base class of native C++ gameplay scripts. A script is behaviour for **one entity**: it is created by the scene, gets its entity, and has its virtual functions called at fixed moments of the frame. This page lists those moments, every function you can override, what a script may call, and what is not there yet. For the data side (`NativeScriptComponent`, saving, the play copy) see [Scene, ECS and systems](Scene-and-ECS#scripts) and [Components](Components).
 
 Write a script when the logic belongs to one entity (a door, an enemy, a zone). Write an ECS system instead when the same logic runs the same way over many entities.
 
 ## A script in one screen
 
 ```cpp
+HY_SCRIPT()                                        // registered as "EnemyChaseScript" by the generator
 class EnemyChaseScript : public ScriptableEntity
 {
+public:
+    HY_PROPERTY()
+    float ChaseSpeed = 2.5f;                       // in the inspector, saved per entity, set before OnCreate
+
 protected:
     void OnCreate() override                       // once, before the first OnUpdate
     {
@@ -33,25 +38,25 @@ protected:
 private:
     glm::vec3 m_Home{ 0.0f };                      // per-instance state: plain members
 };
-
-// Once, before any scene is loaded (OxygenEditorApplication::OnInit):
-ScriptRegistry::Register<EnemyChaseScript>("EnemyChase");
 ```
+
+`HY_SCRIPT()` / `HY_PROPERTY()` come from `Hydro/Scene/Scripting/ReflectionMacros.h`. Oxygen's pre-build step runs `Tools/ReflectionGenerator/generate_reflection.py`, which writes the registration into `Oxygen/src/Generated/GeneratedScriptReflection.cpp`; `OxygenEditorApplication::OnInit` calls `RegisterGeneratedScriptReflection()` before any scene loads.
 
 Rules the base class gives you:
 
 - Derive publicly, override with `override`, and keep the overrides `protected` (or `private`): they are called by the engine, not by other code.
 - No constructor logic. Do your setup in `OnCreate`: the entity is not known before it.
-- State is plain member variables. They are **not saved** and **not copied**: every instance starts with its defaults (see [Not there yet](#not-there-yet)).
+- State is plain member variables. Only **public `HY_PROPERTY()` fields** are saved, shown in the inspector and copied to the play scene (during Play the inspector shows their live values and edits go straight into the script); every other member starts with its default in every instance (see [Not there yet](#not-there-yet)).
 - A script is created with `new` through its registered factory and owned by its `NativeScriptComponent`; never delete it yourself.
 
 ## Registering and attaching
 
 | Step | How |
 | --- | --- |
-| Register | `ScriptRegistry::Register<T>("Name")` once at startup, before a scene that uses it loads. The name is what scenes save, so keep it stable |
+| Register | Put `HY_SCRIPT()` above the class and build: it is registered under its **class name**, which is what scenes save, so don't rename the class (no aliases yet). By hand (scripts the generator can't see): `ScriptRegistry::Register<T>("Name").Property("Speed", &T::Speed)` before a scene that uses it loads |
+| Expose a field | `HY_PROPERTY(...)` above a public `bool`, `int`, `float`, `glm::vec2/3/4`, `std::string` or `AssetHandle` field; its initialiser is the default; the saved key is the field name. Arguments: `Range(min, max)`, `Min`, `Max`, `Tooltip("...")`, `DisplayName("...")`, `Color`, `Asset(Texture2D)` (required for handles), `ReadOnly`, `Hidden` (list in `ReflectionMacros.h`) |
 | Attach in the editor | Select the entity, **Add Component > Script > Name**, or **Add Script** on an existing Native Script section. Remove with the **X** next to it |
-| Attach in a scene file | `NativeScriptComponent: { Scripts: [ - EnemyChase, - VillageYSort ] }` (YAML, names in order) |
+| Attach in a scene file | `NativeScriptComponent: { Scripts: [ { Name: EnemyChaseScript, Properties: { ChaseSpeed: 3 } }, { Name: VillageYSortScript } ] }` (YAML, in order; plain names still load) |
 | Attach in code | `entity.AddComponent<NativeScriptComponent>().Bind<T>().Bind("OtherName")`; also `Bind("Name")` on an existing component |
 | Several scripts on one entity | Allowed. They run in the order they were bound. The editor won't add the same script twice to one entity (code can) |
 | Unregistered name in a file | Kept so the scene saves back unchanged, never runs; the inspector shows it in red |
@@ -176,7 +181,8 @@ These do not exist; plan around them.
 - **No enable/disable, late-update, pause or draw hooks**, and no hook when a scene is suspended or resumed on the scene stack.
 - **No animation event hook** (`OnAnimationEvent`, Roadmap AN6) and no timers or coroutines (G6): use a member timer and `deltaTime`.
 - **No queries from scripts** (raycast, overlap; P5) and no contact points or hit speed in collision events yet.
-- **No script fields.** Member variables aren't shown in the inspector or saved, and `Scene::Copy` / `DuplicateEntity` give the copy a fresh instance with default values.
+- **3D physics sends trigger events only.** With Jolt (3D) colliders, `OnCollisionEnter` / `OnCollisionExit` never fire, only characters raise `OnTriggerEnter` / `OnTriggerExit` (a character destroyed inside a trigger sends the trigger its exit while it is still valid; a destroyed trigger sends nothing). 2D (Box2D) bodies send all four.
+- **Script fields:** no enums, entity references, arrays or nested structs yet, no `OnValidate` hook for live edits, and values of an unregistered (renamed) script are dropped when the scene loads ([#143](https://github.com/joelnl74/Hydro/issues/143)).
 - **Compiled in.** A script change needs a rebuild and an editor restart; there is no game module DLL or hot reload (E7).
 - **Entity lookup is manual.** No `FindEntityByName` helper: loop the `TagComponent` view and cache the result.
 - **Only the editor honours `SceneTransition`.** A standalone runtime would do the same (Roadmap RT5).
