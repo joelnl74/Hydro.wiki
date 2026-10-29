@@ -17,7 +17,7 @@ public:
 protected:
     void OnCreate() override                       // once, before the first OnUpdate
     {
-        m_Home = GetComponent<TransformComponent>().Translation;
+        m_Home = GetWorldPosition();               // in the world, whatever the entity's parents
     }
 
     void OnUpdate(float deltaTime) override        // every frame the game runs this scene
@@ -100,6 +100,7 @@ An entity spawned during play (`CreateEntity`, `DuplicateEntity`, a prefab) exis
 
 | # | Stage | Script hooks called |
 | --- | --- | --- |
+| 0 | **UI input** | `OnUIEvent` (runtime UI: Submit, Cancel, FocusEnter, FocusExit), on the target's scripts and then its ancestors' |
 | 1 | **Scripts** | `OnCreate` (first time), `OnUpdate` of every script, entity by entity |
 | 2 | **Physics** | Kinematic bodies are carried to their transforms, then up to 4 fixed steps of 1/60 s; dynamic bodies are written back to their transforms. After the steps, the events collected are delivered: `OnCollisionEnter/Exit`, `OnTriggerEnter/Exit` |
 | 3 | **Sprite animation** | none (what a script started with `SpriteAnimator::Play` this frame shows this frame) |
@@ -124,6 +125,7 @@ All are `protected virtual` on `ScriptableEntity` and do nothing by default.
 | `OnCollisionExit(Entity other)` | After the step in which they stopped touching | Release a "touching" flag | Delivered like the enter event, after the step that saw the contact end |
 | `OnTriggerEnter(Entity other)` | After the step in which something started overlapping this entity's **sensor** collider (or this entity moved into a sensor) | Zones, pickup areas, tripwires | Sensors can sit on static bodies. Both entities are called. A sensor does not detect another sensor |
 | `OnTriggerExit(Entity other)` | After the step in which the overlap ended | Leave a zone | Pairs with `OnTriggerEnter` |
+| `bool OnUIEvent(const UIEvent& event)` | Stage 0, before `OnUpdate`: the runtime UI's Submit / Cancel / FocusEnter / FocusExit for `event.Target` (a button, or a capturing canvas with nothing focused) or something below this entity | Menus: put one script on the panel or canvas and switch on `event.Name` (the button's Event) | Delivered to the target's scripts, then its parent's, and so on, until a script returns `true`. Keys are arrows / WASD, Enter / Space / Z, Esc / Backspace / X. Added Oct 30, 2026 (UI3a) |
 
 What a physics callback may do: anything a script may do, including `DestroyEntity` (takes effect when the delivery ends). `other` is a handle to the other entity; it may be pending destroy or have no scripts, so test `other.IsValid()` and `HasComponent<T>()` before reading it. Events need `Rigidbody2DComponent` / collider components with the sensor and contact flags the engine sets itself; there is nothing to enable per script.
 
@@ -132,6 +134,7 @@ What a physics callback may do: anything a script may do, including `DestroyEnti
 | What | How | Notes |
 | --- | --- | --- |
 | Its own entity | `GetEntity()` (by value, safe to keep), `GetComponent<T>()` | `GetComponent` asserts in Debug if the component is missing: check `GetEntity().HasComponent<T>()` when unsure |
+| Positions | `GetWorldPosition()`, `SetWorldPosition(p)`; for another entity `scene->GetWorldPosition(entity)`, `SetWorldPosition(entity, p)` | `TransformComponent::Translation` is relative to the entity's parent. Anything placed in the world or compared (distances, ranges, following, waypoints, cameras) uses the world functions, so the entity can sit under any parent (Oct 29, 2026). `Translation` directly only for motion relative to the parent (a bob, a spin). Cameras: `DioramaView::Apply(cameraEntity, ...)` / `PlaceInWorld` in Oxygen. `Scale` is still local: scripts assume unscaled parents |
 | The scene | `Scene* scene = GetEntity().GetScene();` | Then `scene->CreateEntity`, `DuplicateEntity`, `GetEntityByUUID`, `DestroyEntity`, `RemoveScript(s)`, `IsPendingDestroy`, `GetPrimaryCameraEntity`, `GetViewportAspectRatio` |
 | Other entities | By tag: loop `scene->m_Registry.view<TagComponent>()` (cache the result); by identity: keep the `UUID` and call `scene->GetEntityByUUID(uuid)` each time | `Entity::IsValid()` is false for an empty, destroyed or pending-destroy entity. Never keep a `T&` from `GetComponent` across a call that adds or removes components |
 | Time | The `deltaTime` argument; `Time::GetUptime()`, `Time::GetFrameCount()` | |
@@ -140,6 +143,7 @@ What a physics callback may do: anything a script may do, including `DestroyEnti
 | Animation | `SpriteAnimator::Play(entity, "ClipName")` (safe every frame, a playing clip carries on), `Stop`, `Pause`, `Resume`, `IsPlaying`; `SpriteAnimatorComponent::Speed` | |
 | Rendering settings | `Renderer::GetSettings()` / `SetSettings(settings)` | Used by the village Director for shadows |
 | Switching scenes | `SceneTransition::Push("Scene")`, `SceneTransition::Pop()` | See below |
+| Runtime UI | `UI::Focus(button)`, `ClearFocus(scene)`, `GetFocused(scene)`, `SetText(entity, text)`, `SetVisible(entity, bool)`, `IsVisible`, `SetInteractable`, `CapturesInput(scene)` (`Hydro/Scene/UI/UI.h`) | A script that opens a menu shows its canvas and focuses its first row; gameplay scripts that read the keyboard check `UI::CapturesInput` and ignore keys while a menu or dialogue captures them |
 | Logging | `HY_INFO`, `HY_WARN` | Shown in the Console window |
 
 ### Switching scenes

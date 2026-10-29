@@ -10,7 +10,7 @@ Engine components live in `Hydro/src/Hydro/Scene/Components/Components.h`, excep
 | --- | --- | --- | --- | --- |
 | `TagComponent` | The entity's name | Yes | Yes | Name field at the top |
 | `IDComponent` | The entity's `UUID` | Yes | Yes (same UUID) | Shown read-only |
-| `RelationshipComponent` | The entity's parent (`UUID`); none = a root | Scenes: yes. Prefabs: ignored (instantiated as a root) | Yes | No (set it through the scene; the Hierarchy window's tree comes with H3) |
+| `RelationshipComponent` | The entity's parent (`UUID`); none = a root | Yes (a prefab keeps its subtree's links; its root has none) | Yes | No: drag rows in the Hierarchy window |
 | `TransformComponent` | Position, rotation, scale, relative to the parent (local) | Yes | Yes | Yes |
 | `WorldTransformComponent` | The transform in the world (derived from the hierarchy) | No | No (recomputed) | No |
 | `SpriteRendererComponent` | A coloured, optionally textured quad; a sprite of a sheet | Yes (texture by handle, sprite by name) | Yes (shares the texture) | Yes: colour, texture (pick or drop), tiling or sprite, flip, facing, alpha mode (Default / Cut-out / Translucent: how it draws with shared depth, M3), Overlay (HUD: drawn last, unlit, no depth test), cast shadows (sun shadows), emission colour and intensity |
@@ -24,6 +24,12 @@ Engine components live in `Hydro/src/Hydro/Scene/Components/Components.h`, excep
 | `BoxCollider2DComponent` | A rectangle that collides or senses overlaps | Yes | Yes | Yes: offset, size, material, sensor |
 | `CircleCollider2DComponent` | A circle that collides or senses overlaps | Yes | Yes | Yes: offset, radius, material, sensor |
 | `ParticleEmitter2DComponent` | Emits 2D particles (settings only; the particles live in the scene's `ParticleScene`) | Yes (every setting) | Yes | Yes: emission, particles at birth, over lifetime, look, light, cleanup |
+| `UICanvasComponent` | A runtime UI canvas: its elements are the descendants with a rect | Yes (reference resolution, scale mode, sort order, visible, blocks input, draw debug) | Yes | Yes: **UI Canvas** section (shows the scale at the Game view's size); **Add Component > UI > Canvas** |
+| `UIRectComponent` | Where a UI element sits in its parent's rect (anchors, pivot, position, size; Y up) | Yes | Yes | Yes: **UI Rect** with anchor presets (the Transform section is hidden) |
+| `UIResolvedRectComponent` | The element's rect as laid out, in canvas pixels (derived) | No | No (recomputed) | Debug builds only, read-only |
+| `UIImageComponent` | An image (or flat colour) filling the rect; nine-slice borders | Yes (texture by handle, sprite by name) | Yes | Yes: texture, sprite, colour, slice borders, flip |
+| `UITextComponent` | Text in the rect, in a bitmap font | Yes (font by handle) | Yes | Yes: font (pick or drop a `.fnt`), text, colour, scale, alignment, wrap, line spacing, visible characters; shows the lines it takes |
+| `UIButtonComponent` | Makes the element focusable and pressable (keyboard from UI3a, pointer from UI3b) | Yes (Up / Down / Left / Right by UUID, only when set) | Yes (references remapped by Duplicate and prefabs) | Yes: interactable, event, tints, navigation (Explicit: pick the Up / Down / Left / Right buttons); shows its state while playing |
 | `NativeScriptComponent` | C++ scripts attached to the entity | Yes, by registered name, with their `HY_PROPERTY` values | Bindings and their values on Play and Duplicate (new instances) | Yes: list, remove, **Add Script**, exposed fields |
 
 "Copied on Play" means `Scene::Copy` takes it into the runtime scene (the `CopyableComponents` list, plus Tag, ID and script bindings). `DuplicateEntity` uses the same list.
@@ -43,6 +49,8 @@ Engine components live in `Hydro/src/Hydro/Scene/Components/Components.h`, excep
 | Shadow submission | `SceneRenderer::SubmitShadows` | `TransformComponent` + `Shadow2DComponent` | `Renderer2D` (`DrawShadow`; only shows in lit views) |
 | Mesh submission | `SceneRenderer::SubmitMeshes` (only with the Meshes feature and shared depth) | `TransformComponent` + `MeshComponent` | `Renderer3D` (`DrawMesh` per sub-mesh) |
 | Game camera | `SceneRenderer::RenderRuntime` | `CameraComponent` + `TransformComponent` of the primary camera | `Renderer2D` (view-projection) |
+| UI layout | `Scene::ResolveUILayout`, stage 6 in both updates, the start of the game and the start of rendering | `UICanvasComponent`, `UIRectComponent`, the hierarchy, the viewport | `UIResolvedRectComponent` |
+| UI submission | `SceneRenderer::SubmitUI` (`RenderRuntime` only: the Game view) | `UICanvasComponent`, `UIResolvedRectComponent`, `UIImageComponent`, `UITextComponent` (laid out by `TextLayout`) | `Renderer2D` (screen-space overlay quads) |
 | Saving / loading | `EntitySerializer` | Every saved component | Every saved component |
 | Play copy | `Scene::Copy` | `CopyableComponents`, Tag, ID, script bindings | The runtime scene |
 | Galaxy demo (Oxygen only) | `EditorLayer::UpdateGalaxy`, play mode | `GalaxyStar` | `TransformComponent`, `SpriteRendererComponent` |
@@ -69,17 +77,18 @@ Engine components live in `Hydro/src/Hydro/Scene/Components/Components.h`, excep
 `UUID Parent`: the entity's parent in the scene's hierarchy (Roadmap S3, Oct 29, 2026). An entity without the component is a root; the component is removed rather than set to 0.
 
 - Change it only through the scene: `Scene::SetParent(child, parent)` and `Scene::MoveEntity`. They keep the scene's entity list in depth-first order (a parent first, then its whole subtree), which the hierarchy relies on. Writing `Parent` directly breaks that.
-- Saved as `RelationshipComponent: { Parent: <uuid> }` (roots write nothing). Loading a scene repairs impossible parents (missing, the entity itself, a cycle) by making the entity a root, with a warning.
+- Edited in the **Hierarchy** window: drag a row onto the middle of another to make it a child, onto its top or bottom edge for a sibling, onto Root for a root; **Create Child**, **Unparent**. The child stays where it is in the world.
+- Saved as `RelationshipComponent: { Parent: <uuid> }` (roots write nothing). A prefab saves the entity with its whole subtree and keeps the links between them. Loading a scene repairs impossible parents (missing, the entity itself, a cycle) by making the entity a root, with a warning.
 - Read the tree with `GetParent`, `GetChildren`, `HasChildren`, `GetSubtree`, `IsAncestorOf`, `GetDepth`. `DestroyEntity` takes the children with it.
 - `TransformComponent` is relative to the parent; `WorldTransformComponent` holds the result. `Scene::SetParent` keeps the child where it is in the world by default (`keepWorldTransform`), and so does `MoveEntity`. `DuplicateEntity` copies the whole subtree.
-- Rendering, physics and the gizmo still read `TransformComponent` until H2 of the [Hierarchy and UI plan](Hierarchy-and-UI-Plan), so on screen a parent doesn't move its children yet. See [Scene and ECS](Scene-and-ECS#hierarchy).
+- Rendering, lights, particles, physics and the gizmo place things by their world transform, so children follow their parent. Scripts read and write the local `TransformComponent`; for a child, use `Scene::GetWorldPosition` / `SetWorldPosition` when the position in the world matters. Physics bodies should be roots or under parents with an even scale (the inspector warns). See [Scene and ECS](Scene-and-ECS#hierarchy).
 
 ### WorldTransformComponent
 
 `Matrix`, plus `Translation`, `Rotation` (a quaternion) and `Scale` split from it: the entity's transform in the world, its `TransformComponent` combined with every ancestor's.
 
 - Derived data: added and removed together with the `TransformComponent` (registry signals), written only by `Scene::ResolveTransforms` (stage 4 in both updates, the start of the game, the start of rendering). Never saved, copied on Play or shown in the inspector; don't write it.
-- Read it wherever the position in the world matters (rendering, physics, particles: migrated in H2). It is as of the last `ResolveTransforms`; `Scene::GetWorldTransform(entity)` is always current, and `Scene::SetWorldTransform(entity, matrix)` places an entity in the world (it warns and returns false when the result would need shear).
+- Read it wherever the position in the world matters (the renderer, lights and particles do). Physics runs before the transforms stage, so it uses `Scene::GetWorldTransform` instead. It is as of the last `ResolveTransforms`; `Scene::GetWorldTransform(entity)` is always current, and `Scene::SetWorldTransform(entity, matrix)` places an entity in the world (it warns and returns false when the result would need shear).
 
 ### TransformComponent
 
@@ -91,7 +100,7 @@ Engine components live in `Hydro/src/Hydro/Scene/Components/Components.h`, excep
 
 - `GetTransform()` returns `translate * rotate * scale`.
 - Used by sprites (their quad), and by cameras (position and rotation only; a camera ignores scale).
-- Positions are world positions: there is no parent/child hierarchy yet (Roadmap S3).
+- Positions are relative to the parent (see `RelationshipComponent`); UI elements ignore the transform and use `UIRectComponent`.
 
 ### SpriteRendererComponent
 
@@ -246,6 +255,63 @@ A static mesh drawn by `Renderer3D` into the shared depth buffer (M4 of the [3D 
 | `CastShadows` | `true` | Drawn into the sun's shadow map when the render features have Shadows = Sun (cut out like its material) |
 
 `MaterialData`, the Standard material: `Albedo` and `Emissive` (texture asset handles, 0 = white), `Tint` (`1, 1, 1, 1`), `Tiling` (`1, 1`: repeats per metre, the shapes' UVs are in metres), `EmissionColor` (`0, 0, 0`) and `EmissionIntensity` (`1`), `AlphaCutoff` (`0` = opaque; pixels below it are cut out), `Filter` (`Nearest`). Unlit until M6: `albedo * tint + emissive * emission`. Meshes with equal materials share one GPU material. A **material asset** (`.hymat`, M4b) holds one `MaterialData` shared by every slot that names it: pick or drop it in the slot's **Asset** field, then its fields edit the shared asset (every mesh using it changes; the file is saved when the edit is finished); clearing the field keeps the look as inline settings. A model's slots that the component doesn't have use the model's own materials (the `.hymat` files its import made), so a model with `Materials` empty looks as imported; **Choose materials here** makes a slot per material to change one. **Save as Material Asset** turns a slot's inline settings into `Assets/Materials/<entity name>.hymat`; the Project window has **New Material**.
+
+### Runtime UI components
+
+Added Oct 29, 2026 (UI1 of the [Hierarchy and UI plan](Hierarchy-and-UI-Plan), #164); the rules are in [Scene, ECS and systems](Scene-and-ECS#runtime-ui). A canvas is an entity with `UICanvasComponent`, normally a root; its elements are its descendants with a `UIRectComponent`. Elements are placed by their rect in canvas pixels (Y up), never by a transform, and drawn in hierarchy order (parents behind children) on top of everything in the Game view, after the tonemap. **Create UI** in the Hierarchy window (Canvas, Panel, Image, Text, Button) builds them; an element made with no canvas above it gets one.
+
+**`UICanvasComponent`**
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `ReferenceResolution` | `480, 270` | The canvas size the layout is designed for, in canvas pixels |
+| `ScaleMode` | `IntegerScale` | `IntegerScale`: the largest whole multiple that fits, at least 1 (leftover space widens the canvas; a smaller view crops it). `ScaleWithScreen`: a fractional fit. `ConstantPixelSize`: 1 canvas pixel = 1 view pixel |
+| `SortOrder` | `0` | Higher canvases draw on top |
+| `Visible` | `true` | Hides the canvas and everything on it |
+| `BlocksGameplayInput` | `false` | While visible, gameplay scripts don't get keyboard input (from UI3a) |
+| `DrawDebug` | `false` | Outlines the canvas (yellow) and its rects (blue) in the Game view |
+
+**`UIRectComponent`** (Unity's `RectTransform`)
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `AnchorMin`, `AnchorMax` | `0.5, 0.5` | Corners in the parent's rect, 0..1 (0,0 = bottom-left). Equal: a point; apart: a span that stretches with the parent |
+| `Pivot` | `0.5, 0.5` | The point `AnchoredPosition` places, as a fraction of the rect |
+| `AnchoredPosition` | `0, 0` | The pivot's offset from the anchors, canvas pixels |
+| `SizeDelta` | `100, 100` | Added to the anchors' span: the size when the anchors meet, a margin when stretched |
+| `Visible` | `true` | Hides the element and its subtree |
+
+Snapped to whole canvas pixels. A nested canvas (a canvas below another) isn't supported: it isn't drawn.
+
+**`UIResolvedRectComponent`** (derived, like `WorldTransformComponent`): `Min`, `Max` (canvas pixels), `Visible` (its own, its ancestors' and the canvas's), `Canvas` (the canvas's UUID; 0 = none). Added and removed with the rect, written only by `Scene::ResolveUILayout`; never saved or copied; don't write it.
+
+**`UIImageComponent`**
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `Texture` | `0` | An image (0 = a flat colour). Load it before assigning; the renderer never loads |
+| `SpriteIndex` | `0` | A sprite of a sheet |
+| `Color` | `1, 1, 1, 1` | Tint (or the colour without a texture) |
+| `NineSlice` | `0, 0, 0, 0` | Borders in texture pixels: left, bottom, right, top (#81). Corners keep their size, edges and centre stretch; in a rect smaller than the borders they shrink in proportion. All 0 = stretch the whole image |
+| `FlipX`, `FlipY` | `false` | Mirror it |
+
+**`UITextComponent`** (UI2, Oct 30, 2026)
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `Text` | empty | UTF-8; `\n` breaks a line |
+| `Font` | `0` | A `Font` asset: an AngelCode BMFont `.fnt` (text format) with its page PNGs, filtered Nearest. Make one from a TTF with `scripts/fonts/make_bmfont.py`; the project has `Fonts/PixelifySans11.fnt` (OFL). Nothing is drawn without one |
+| `Color` | `1, 1, 1, 1` | Tint of the (white) glyphs |
+| `Scale` | `1` | Whole multiples of the font's pixels, on top of the canvas scale |
+| `AlignH` | `Left` | `Left`, `Center`, `Right` within the rect's width |
+| `AlignV` | `Top` | `Top`, `Middle`, `Bottom` within the rect's height |
+| `Wrap` | `true` | Break lines at the rect's width, on spaces (a longer word breaks anywhere) |
+| `LineSpacing` | `1` | Times the font's line height |
+| `VisibleCharacters` | `-1` | -1 = all. A typewriter counts it up: the text is laid out in full, so nothing moves; spaces and line breaks don't count |
+
+A character the font lacks draws as `?` (logged once per font). Text isn't clipped to its rect. `TextAlignH` / `TextAlignV` are `Renderer/TextLayout.h`'s enums.
+
+**`UIButtonComponent`** (keyboard focus and events from UI3a, Oct 30, 2026; the tints apply to every image and text of the button's subtree, down to the next button): `Interactable` (true), `Event` (the name sent with Submit), `NormalTint`, `FocusedTint`, `PressedTint`, `DisabledTint` (applied to the entity's image and text), `Navigation` (Auto / Explicit / None), `Up`, `Down`, `Left`, `Right` (UUIDs for explicit navigation; kept inside copies by `Scene::RemapEntityReferences`).
 
 ### NativeScriptComponent
 

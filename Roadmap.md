@@ -191,7 +191,7 @@ What a 2D/3D engine is usually expected to have, and where Hydro is. **Have** = 
 | --- | --- | --- |
 | S1 | `DestroyEntity`, `DuplicateEntity`, `GetEntityByUUID`; make the registry private and expose `View<Ts...>()` | Partly (Oct 2026): `DuplicateEntity` and `GetEntityByUUID` are done. Left: the private registry with `View<Ts...>()` ([#42](https://github.com/joelnl74/Hydro/issues/42)) |
 | S2 | `OnUpdateRuntime(dt)` / `OnUpdateEditor(dt, camera)` / `OnViewportResize`; render camera from a primary `CameraComponent` | Done (Oct 18, 2026): `Scene::OnUpdateRuntime(dt)` (scripts + engine systems), `OnUpdateEditor(dt)` (engine systems only), `OnViewportResize`, `GetPrimaryCameraEntity`. Render submission stays in `SceneRenderer`, so the editor camera goes to `SceneRenderer::RenderEditor(camera)` and `RenderRuntime()` draws through the primary `CameraComponent` |
-| S3 | Hierarchy: `RelationshipComponent` + world-transform propagation with a dirty flag; real tree and properties panel in the editor | Partly (Oct 29, 2026), H1a + H1b of the [Hierarchy and UI plan](Hierarchy-and-UI-Plan): `RelationshipComponent`, the entity list kept in depth-first order (`SceneHierarchy`), `SetParent` / `MoveEntity` keeping world positions, subtree destroy and duplicate, load repair, validation; `WorldTransformComponent` resolved every frame without a dirty flag (the plan replaces the dirty flag), `Get/SetWorldTransform`. Left: moving the readers over (H2), the editor tree and prefab subtrees (H3). [Missing features](Missing-Features) MF10: #95 |
+| S3 | Hierarchy: `RelationshipComponent` + world-transform propagation with a dirty flag; real tree and properties panel in the editor | Partly (Oct 29, 2026), H1a + H1b of the [Hierarchy and UI plan](Hierarchy-and-UI-Plan): `RelationshipComponent`, the entity list kept in depth-first order (`SceneHierarchy`), `SetParent` / `MoveEntity` keeping world positions, subtree destroy and duplicate, load repair, validation; `WorldTransformComponent` resolved every frame without a dirty flag (the plan replaces the dirty flag), `Get/SetWorldTransform`; H2: rendering, lights, particles, 2D and 3D physics and the gizmo use world transforms, so children follow their parent. H3: the Hierarchy window is a tree (fold, drag to reparent / reorder, create child, unparent) and prefabs keep their children. Left: lamps and lanterns in the test bed (H4). [Missing features](Missing-Features) MF10: #95 |
 | S4 | Serialization of Tag, ID, Transform, Sprite, Camera | Done: scenes (`.hyscene`) and prefabs (`.hyprefab`) as YAML, including `CameraComponent` |
 | S5 | Play mode: copy the editor scene into a runtime scene on Play and discard it on Stop | Done (Oct 18, 2026): `Scene::Copy`; Oxygen's Play / Pause / Step / Stop in the top bar; separate Editor (editor camera) and Game (primary camera) windows |
 
@@ -520,6 +520,7 @@ Subsystems follow [Subsystems](Subsystems): explicit `Init` / `Shutdown` called 
 | C9 | **Runtime application**: see [Runtime](#runtime) | Open |
 | C10 | **Animation**: sprite-sheet animation component and system, tweening helpers for scripts | Moved: sprite animation is D6, tweens AN2, the shared core [Animation](#animation) |
 | C11 | **Particles**: 2D particle emitter component, CPU first (batched through `Renderer2D`), GPU later | Open (see [Particles and VFX](#particles-and-vfx); GPU particles need compute, RA14) |
+| C12 | **Threading (future optimization)**: a render thread next to the main / game thread. The game thread polls events, builds the UI, updates the scene and ends with an extract step that fills a frame packet (views, draw lists, lights, matrices, ImGui draw data); the render thread records, submits and presents the previous frame's packet; workers (C3) take physics, culling, animation, particles and asset decoding. One frame of extra latency. Needs C3 and C5 first; not needed yet (about 3 ms of CPU per frame in release, the rest is vsync) | Open, later ([#166](https://github.com/joelnl74/Hydro/issues/166)) |
 
 ### Tasks
 
@@ -548,6 +549,15 @@ Subsystems follow [Subsystems](Subsystems): explicit `Init` / `Shutdown` called 
 **Config (C8)**
 - [ ] `EngineConfig` (`hydro.yaml` next to the executable / in the user folder): last project, window size and position, editor layout file
 - [ ] Command line: `--project <path>`, `--scene <path>`, `--validation`
+
+**Threading (C12, [#166](https://github.com/joelnl74/Hydro/issues/166))**: later, after C3 and C5
+- [ ] Stats window: the fence / acquire wait as its own row ("Wait: GPU / vsync"), out of "Render 2D (CPU)" and "Extra ImGui windows"; "Limited by" based on it
+- [ ] `SceneRenderer` split into extract (game thread, writes a frame packet) and draw (render thread, reads only the packet); `Renderer2D` submissions go into the packet
+- [ ] Render thread: fence wait, acquire, record, submit, present, platform windows; two packets in flight
+- [ ] Resource creation and resizes from the game thread through a command queue the render thread drains; the deletion queue keys on the render thread's frames
+- [ ] ImGui draw data copied into the packet; platform windows rendered on the render thread (needs the ImGui upgrade)
+- [ ] Captures, picking and GPU timestamps returned one frame later; a single-threaded setting for debugging
+- [ ] Workers: Jolt's job system, culling, animation and particles on the `JobScheduler`; multithreaded recording (RA13) when a frame needs it
 
 **Animation and particles (C10, C11)**
 - [ ] Sprite animation: see [2D](#2d) (D6) and [Animation](#animation)
@@ -732,13 +742,13 @@ In-game UI (not the editor's ImGui): screen-space canvases drawn after the scene
 
 | ID | Item | Status |
 | --- | --- | --- |
-| U1 | **Text**: FreeType (with msdfgen/msdf-atlas-gen for sharp scaling) → `Font` asset with a glyph atlas texture; `Renderer2D::DrawString`; kerning, line breaks, alignment, UTF-8 | Open (needs AS1, R5 textures) |
-| U2 | **Canvas**: `CanvasComponent` (screen space overlay / world space, reference resolution and scale mode), drawn into the view after the scene with its own orthographic camera | Open |
-| U3 | **Layout**: `RectTransformComponent` (anchors, pivot, size, offsets) resolved by a UI layout system; later horizontal/vertical/grid layout groups | Open |
-| U4 | **Visuals**: `UIImageComponent` (texture, colour, nine-slice), `UITextComponent` (font, size, colour, alignment) | Open |
-| U5 | **Interaction**: UI event system (hover, press, click, drag, focus) from `Input` in the Game window / runtime; draw order decides who gets the click | Open |
+| U1 | **Text**: FreeType (with msdfgen/msdf-atlas-gen for sharp scaling) → `Font` asset with a glyph atlas texture; `Renderer2D::DrawString`; kerning, line breaks, alignment, UTF-8 | Bitmap fonts in (UI2, Oct 30, 2026: `Font` asset from BMFont `.fnt` files, `TextLayout` with UTF-8, wrapping, kerning, alignment; drawn as quads, no new shader; `scripts/fonts/make_bmfont.py`). FreeType / MSDF later (smooth scaling, CJK) |
+| U2 | **Canvas**: `CanvasComponent` (screen space overlay / world space, reference resolution and scale mode), drawn into the view after the scene with its own orthographic camera | Screen space in (UI1, Oct 29, 2026: `UICanvasComponent` with integer / fractional / constant scaling, sort order, visibility; drawn after the tonemap through `Renderer2D::BeginScreenOverlay`); world space after the MVP |
+| U3 | **Layout**: `RectTransformComponent` (anchors, pivot, size, offsets) resolved by a UI layout system; later horizontal/vertical/grid layout groups | Rects in (UI1: `UIRectComponent` → `UIResolvedRectComponent` by `Scene::ResolveUILayout`); layout groups are UI4 |
+| U4 | **Visuals**: `UIImageComponent` (texture, colour, nine-slice), `UITextComponent` (font, size, colour, alignment) | Done for the MVP (UI1 images with nine-slice, #81; UI2 text with alignment, wrap and a typewriter count) |
+| U5 | **Interaction**: UI event system (hover, press, click, drag, focus) from `Input` in the Game window / runtime; draw order decides who gets the click | Keyboard in (UI3a, Oct 30, 2026: `UIScene` focus with Auto / Explicit navigation and key repeat, Submit / Cancel, `ScriptableEntity::OnUIEvent` bubbling up the hierarchy, `UI::CapturesInput` for modal canvases, the `UI` facade); pointer is UI3b |
 | U6 | **Widgets**: button, toggle, slider, scrollbar/scroll view, input field, dropdown; callbacks to scripts | Open |
-| U7 | Editor: create UI entities, edit rect transforms in the Editor window, preview in the Game window | Open |
+| U7 | Editor: create UI entities, edit rect transforms in the Editor window, preview in the Game window | Partly (UI1: Create UI menu, inspector sections with anchor presets, the Game window previews the UI while editing); dragging rects later |
 
 ### Tasks
 
