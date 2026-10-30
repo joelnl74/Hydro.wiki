@@ -24,11 +24,14 @@ Engine components live in `Hydro/src/Hydro/Scene/Components/Components.h`, excep
 | `BoxCollider2DComponent` | A rectangle that collides or senses overlaps | Yes | Yes | Yes: offset, size, material, sensor |
 | `CircleCollider2DComponent` | A circle that collides or senses overlaps | Yes | Yes | Yes: offset, radius, material, sensor |
 | `ParticleEmitter2DComponent` | Emits 2D particles (settings only; the particles live in the scene's `ParticleScene`) | Yes (every setting) | Yes | Yes: emission, particles at birth, over lifetime, look, light, cleanup |
-| `UICanvasComponent` | A runtime UI canvas: its elements are the descendants with a rect | Yes (reference resolution, scale mode, sort order, visible, blocks input, draw debug) | Yes | Yes: **UI Canvas** section (shows the scale at the Game view's size); **Add Component > UI > Canvas** |
+| `UICanvasComponent` | A runtime UI canvas: its elements are the descendants with a rect; covers the view, or (World) pinned to the entity's position | Yes (reference resolution, scale mode, space and world box, sort order, visible, blocks input, draw debug) | Yes | Yes: **UI Canvas** section (shows the scale at the Game view's size); **Add Component > UI > Canvas** |
 | `UIRectComponent` | Where a UI element sits in its parent's rect (anchors, pivot, position, size; Y up) | Yes | Yes | Yes: **UI Rect** with anchor presets (the Transform section is hidden) |
 | `UIResolvedRectComponent` | The element's rect as laid out, in canvas pixels (derived) | No | No (recomputed) | Debug builds only, read-only |
 | `UIImageComponent` | An image (or flat colour) filling the rect; nine-slice borders | Yes (texture by handle, sprite by name) | Yes | Yes: texture, sprite, colour, slice borders, flip |
-| `UITextComponent` | Text in the rect, in a bitmap font | Yes (font by handle) | Yes | Yes: font (pick or drop a `.fnt`), text, colour, scale, alignment, wrap, line spacing, visible characters; shows the lines it takes |
+| `UITextComponent` | Text in the rect, in a bitmap font | Yes (font by handle) | Yes | Yes: font (pick or drop a `.fnt`), text, colour, scale, alignment, wrap, line spacing, visible characters, shadow; shows the lines it takes |
+| `UILayoutGroupComponent` | Stacks its direct children vertically or horizontally (UI4) | Yes | Yes | Yes: direction, spacing, padding, child alignment, stretch across, fit content; driven children say "Driven by layout group" |
+| `UIScrollViewComponent` | Scrolls its children vertically and cuts its subtree to its rect; keeps the focus in view (UI6) | Yes (scroll position, follow focus, scrollbar by UUID) | Yes (the scrollbar reference remapped) | Yes: scroll, follow focus, scrollbar picker |
+| `UIFocusVisibilityComponent` | Shows the element only while its button is (or isn't) focused: cursors, highlights (UI6) | Yes | Yes | Yes: show while focused / not focused |
 | `UIButtonComponent` | Makes the element focusable and pressable (keyboard from UI3a, pointer from UI3b) | Yes (Up / Down / Left / Right by UUID, only when set) | Yes (references remapped by Duplicate and prefabs) | Yes: interactable, event, tints, navigation (Explicit: pick the Up / Down / Left / Right buttons); shows its state while playing |
 | `NativeScriptComponent` | C++ scripts attached to the entity | Yes, by registered name, with their `HY_PROPERTY` values | Bindings and their values on Play and Duplicate (new instances) | Yes: list, remove, **Add Script**, exposed fields |
 
@@ -264,12 +267,15 @@ Added Oct 29, 2026 (UI1 of the [Hierarchy and UI plan](Hierarchy-and-UI-Plan), #
 
 | Field | Default | Meaning |
 | --- | --- | --- |
-| `ReferenceResolution` | `480, 270` | The canvas size the layout is designed for, in canvas pixels |
-| `ScaleMode` | `IntegerScale` | `IntegerScale`: the largest whole multiple that fits, at least 1 (leftover space widens the canvas; a smaller view crops it). `ScaleWithScreen`: a fractional fit. `ConstantPixelSize`: 1 canvas pixel = 1 view pixel |
+| `ReferenceResolution` | `1920, 1080` | The canvas size the layout is designed for, in canvas pixels (D5, Oct 30, 2026: the game's UI is 1920 x 1080 with smooth fonts; 480 x 270 suits pixel UI) |
+| `ScaleMode` | `ScaleWithScreen` | `IntegerScale`: the largest whole multiple that fits, at least 1 (leftover space widens the canvas; a smaller view crops it). `ScaleWithScreen`: a fractional fit. `ConstantPixelSize`: 1 canvas pixel = 1 view pixel |
 | `SortOrder` | `0` | Higher canvases draw on top |
 | `Visible` | `true` | Hides the canvas and everything on it |
 | `BlocksGameplayInput` | `false` | While visible, gameplay scripts don't get keyboard input (from UI3a) |
 | `DrawDebug` | `false` | Outlines the canvas (yellow) and its rects (blue) in the Game view |
+| `Space` | `Screen` | `Screen`: covers the view. `World` (UI6): a `WorldSize` box whose `WorldPivot` sits where the primary camera sees the entity, the same size on screen at any distance (labels, prompts, enemy info); hidden behind the camera |
+| `WorldSize` | `320, 80` | World: the canvas in canvas pixels |
+| `WorldPivot` | `0.5, 0` | World: the point of the box on the entity's position |
 
 **`UIRectComponent`** (Unity's `RectTransform`)
 
@@ -283,7 +289,7 @@ Added Oct 29, 2026 (UI1 of the [Hierarchy and UI plan](Hierarchy-and-UI-Plan), #
 
 Snapped to whole canvas pixels. A nested canvas (a canvas below another) isn't supported: it isn't drawn.
 
-**`UIResolvedRectComponent`** (derived, like `WorldTransformComponent`): `Min`, `Max` (canvas pixels), `Visible` (its own, its ancestors' and the canvas's), `Canvas` (the canvas's UUID; 0 = none). Added and removed with the rect, written only by `Scene::ResolveUILayout`; never saved or copied; don't write it.
+**`UIResolvedRectComponent`** (derived, like `WorldTransformComponent`): `Min`, `Max` (canvas pixels), `Visible` (its own, its ancestors' and the canvas's), `Canvas` (the canvas's UUID; 0 = none), `ClipMin`, `ClipMax` (what the scroll views above it show; drawing and the pointer are cut to it). Added and removed with the rect, written only by `Scene::ResolveUILayout`; never saved or copied; don't write it.
 
 **`UIImageComponent`**
 
@@ -308,10 +314,29 @@ Snapped to whole canvas pixels. A nested canvas (a canvas below another) isn't s
 | `Wrap` | `true` | Break lines at the rect's width, on spaces (a longer word breaks anywhere) |
 | `LineSpacing` | `1` | Times the font's line height |
 | `VisibleCharacters` | `-1` | -1 = all. A typewriter counts it up: the text is laid out in full, so nothing moves; spaces and line breaks don't count |
+| `ShadowColor` | `0, 0, 0, 0` | A drop shadow under the glyphs (UI6); alpha 0 = none |
+| `ShadowOffset` | `2, -2` | The shadow's offset in canvas pixels, Y up |
 
-A character the font lacks draws as `?` (logged once per font). Text isn't clipped to its rect. `TextAlignH` / `TextAlignV` are `Renderer/TextLayout.h`'s enums.
+A character the font lacks draws as `?` (logged once per font). Text isn't clipped to its rect (only to scroll views). Smooth fonts (the file says `smooth=1`) want their pages filtered Linear, pixel fonts Nearest. `TextAlignH` / `TextAlignV` are `Renderer/TextLayout.h`'s enums.
+
+**`UIScrollViewComponent`** (UI6, Oct 30, 2026): `ScrollPosition` (canvas pixels its children move up by; kept between 0 and how far the content reaches below the view; written by the layout, saved as the start), `FollowFocus` (true: the focused button inside stays whole in view), `Scrollbar` (an element outside the view, in a track, sized and moved as the thumb in its parent's rect; 0 = none). Everything below the view is drawn and hit-tested only inside its rect.
+
+**`UIFocusVisibilityComponent`** (UI6): `Show` = `Focused` (only while the button it belongs to, itself or the nearest above, is focused or pressed) or `Unfocused` (only while it isn't).
 
 **`UIButtonComponent`** (keyboard focus and events from UI3a, Oct 30, 2026; the tints apply to every image and text of the button's subtree, down to the next button): `Interactable` (true), `Event` (the name sent with Submit), `NormalTint`, `FocusedTint`, `PressedTint`, `DisabledTint` (applied to the entity's image and text), `Navigation` (Auto / Explicit / None), `Up`, `Down`, `Left`, `Right` (UUIDs for explicit navigation; kept inside copies by `Scene::RemapEntityReferences`).
+
+**`UILayoutGroupComponent`** (UI4, Oct 30, 2026): places the element's direct children that have a rect (not canvases) in hierarchy order. It writes only their resolved rects; their own `UIRectComponent`s stay as authored, so removing the group puts them back.
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `Direction` | `Vertical` | `Vertical`: top to bottom; `Horizontal`: left to right |
+| `Spacing` | `2` | Canvas pixels between children |
+| `Padding` | `0, 0, 0, 0` | Left, bottom, right, top, inside the group's rect |
+| `ChildAlignment` | `Start` | Where the stack sits when shorter than the group, and each child across it when not stretched (`Start` = top of a vertical stack's slack / left across it; left / top for a horizontal one) |
+| `StretchCrossAxis` | `true` | Children fill the content across the stack; otherwise they keep their own size |
+| `FitContent` | `false` | The group's rect takes the stack's length (plus padding) along its direction, around its pivot |
+
+Hidden children take no room. Each child keeps its own size along the stack; its anchors, position and pivot are ignored while driven.
 
 ### NativeScriptComponent
 

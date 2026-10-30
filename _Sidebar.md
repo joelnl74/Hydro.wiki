@@ -22,4 +22,5 @@
 - [3D renderer MVP plan](Renderer-3D-MVP-Plan)
 - [Post-processing plan](Post-Processing-Plan)
 - [Hierarchy and UI plan](Hierarchy-and-UI-Plan)
+- [Definitions and data tables plan](Definitions-Plan)
 - [Code review, Oct 2026](Code-Review-2026-10)
