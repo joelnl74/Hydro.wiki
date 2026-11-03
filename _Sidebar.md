@@ -9,7 +9,7 @@
 - [Resource creation](Resource-Creation)
 - [Scene, ECS and systems](Scene-and-ECS)
 - [Components and native scripts](Components)
-- [Scriptable entity and its lifecycle](Scriptable-Entity)
+- [Scripting: scripts, state, rules, views](Scripting)
 - [Subsystems: startup, shutdown, naming](Subsystems)
 - [Coding conventions](Coding-Conventions)
 
@@ -23,4 +23,6 @@
 - [Post-processing plan](Post-Processing-Plan)
 - [Hierarchy and UI plan](Hierarchy-and-UI-Plan)
 - [Definitions and data tables plan](Definitions-Plan)
+- [Scripting plan](Scripting-Plan)
+- [Menu plan](Menu-Plan)
 - [Code review, Oct 2026](Code-Review-2026-10)

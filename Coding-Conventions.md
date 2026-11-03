@@ -2,6 +2,8 @@
 
 These rules keep the engine consistent. The reasons behind them are on [Architecture](Architecture), [Resource creation](Resource-Creation) and [Scene, ECS and systems](Scene-and-ECS).
 
+Since Nov 1, 2026 `scripts/lint_conventions.py` checks four of them in `Hydro/src` and `Game/src` (CI fails on a break; `scripts/check.sh` runs it too): no `!`, braces on every body, only `namespace Hydro` (`std` / `YAML` allowed for their specialisations), `m_` / `s_` names in PascalCase, and no include across `Game/src/Scripts/<Area>/` folders. Oxygen isn't linted yet.
+
 ## Style
 
 - **No logical-not operator.** Write `== false` for booleans and `== nullptr` for pointers, in new code and in code you edit.

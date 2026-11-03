@@ -1,6 +1,12 @@
 # Definitions and data tables plan
 
-Planned October 30, 2026. Status: **planned, nothing built yet**; issues [#168](https://github.com/joelnl74/Hydro/issues/168) to [#172](https://github.com/joelnl74/Hydro/issues/172). Checked against `dev/ui-system` (1eb9c1f plus uncommitted work) on October 30, 2026. The plan went through two reviews (an architecture and editor UX review, then final feedback); what was taken from them and what was changed is in [Changes from the reviews](#changes-from-the-reviews).
+Planned October 30, 2026. Status: **done Nov 1, 2026 (D1 to D5, uncommitted at the time of writing)**. Where the build differs from the plan:
+- The game's types are in `Game/src/Data/`, not `Oxygen/src/Game/Data/`.
+- NPC dialogue is found through `Npcs.hytable` by the name after `Npc ` in the entity's tag (with a `Default` row), instead of an `NpcScript` on every NPC, so no scene changed.
+- Signs, quests, the errand's lines and each scene's light presets became data too.
+- The battle's `Combatants.hytable` is one table; the [Scripting plan](Scripting-Plan)'s SC7 splits it into hero definitions and enemy and encounter tables.
+
+Issues issues [#168](https://github.com/joelnl74/Hydro/issues/168) to [#172](https://github.com/joelnl74/Hydro/issues/172). Checked against `dev/ui-system` (1eb9c1f plus uncommitted work) on October 30, 2026. The plan went through two reviews (an architecture and editor UX review, then final feedback); what was taken from them and what was changed is in [Changes from the reviews](#changes-from-the-reviews).
 
 This turns the [Diorama RPG](https://github.com/joelnl74/Hydro/blob/main/docs/DioramaRPG.md)'s H14 ("data assets for combatants, abilities, items and encounters, a YAML type in the asset manager") and J2 ("data files") into one engine feature. It is Hydro's equivalent of Unity's ScriptableObjects and Unreal's Data Assets and Data Tables.
 

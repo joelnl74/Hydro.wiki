@@ -149,6 +149,14 @@ P1 and P2 can be one branch with separate commits. Every step: `scripts/check.sh
 - `build.py`: emission on the lantern fire boxes, candles and windows, a few glowing wisps; Dusk, Day and Night profiles used by ShrineGladeScript.
 - Captures before and after each step, a slow pan and zoom, GPU time per pass, the [Test bed](Test-Bed) rows.
 
+### P6. Depth of field (#135)
+
+**Status (Oct 31, 2026):** code written in the user's working copy (not committed), after the package; passes the GCC syntax check and glslang (the push-constant block checked at 112 bytes with glslang's reflection) and a numpy model of the passes on a synthetic image (a sharp bar stays sharp next to a blurred background, a blurred foreground spreads over its neighbours); needs an MSVC build and the editor check ([Test bed](Test-Bed), the "Depth of field" row of `docs/TestBed.md`). What it has: `RenderFeatureSettings::DepthOfField` (in the 3D preset; an error without HDR or shared depth; saved as `DepthOfField` in the render features), the `DepthOfField` pass at PostProcess (`Renderer2D::RecordDepthOfField`) and `RenderGraphBuilder::RequireSampledDepth` (the view target's depth is left readable after the scene pass); `Renderer2D::SetViewFocus`, which `SceneRenderer` calls every frame with `CameraBasis::GetGroundFocus()` (where the view meets z = 0, the fog's origin, now shared with the fog) and the view direction; three passes per view: `dof_coc.frag` (the signed circle of confusion from the depth, `R16F` at the view's size, new `ImageFormat::R16F`), `dof_prepare.frag` (scene colour and CoC at half size), `dof_blur.frag` (a golden-angle gather blur at half size, Gustafsson 2018, at most 128 samples), shared push constants in `dof_common.glsl` / `DepthOfFieldPushConstants`; the Tonemap pass mixes the blur in before the bloom and exposure (`tonemap.frag` bindings 2 and 3). `ScenePostProcess`: `DepthOfField` (a comparison switch), `DofNearStart`, `DofFarStart`, `DofRange` (metres along the view from the focus point, in front and behind), `DofMaxRadius` (percent of the view's height); saved in scenes and `.hyrender` profiles (missing keys: the defaults). Render Settings > Rendering: **Depth of field**; Look (scene) > Depth of field; Stats: depth of field views and the blur's size. The Shrine Glade has the feature on and its Day, Dusk and Night profiles have Near start 16 m, Far start 4 / 2 / 2 m, Range 14 / 14 / 12 m, Max radius 0.5 / 0.6 / 0.6 %.
+
+**Found while tuning:** the focus is where the view meets z = 0, not where the camera aims. With the glade's framing (70 degrees from straight down, 35 degree lens, focus lead 3 m, focus rise 2.2 m) that point is about 25 m from the camera and the maiden about 10 m in front of it on the plaza (about 14 m at 1.5 m up, 19 m at 3 m), so the near start must be at least that; on the highest terraces she can leave the sharp band. A camera focus distance (for example on the camera, set by `DioramaCamera` to the distance it aims at) would fix it; not done, it changes what the fog's origin means too.
+
+**Known gaps:** the half-size blur is mixed in bilinearly, so a sharp object leaves about a pixel of its colour on a blurred background at its edge (a depth-aware upsample would remove it); the bokeh is a plain disc (no highlight weighting); no GPU timings yet.
+
 ## Risks
 
 | Risk | What we do |
@@ -162,7 +170,7 @@ P1 and P2 can be one branch with separate commits. Every step: `scripts/check.sh
 
 ## After this package
 
-In order of value for the diorama look: depth of field focused on the player (#135), pixel stability or a low-resolution world (#136), colour grading and a LUT (#137), then atmosphere (light shafts, weather; H9) and only what benchmarks ask for.
+In order of value for the diorama look: depth of field focused on the player (#135, written: P6 above), pixel stability or a low-resolution world (#136), colour grading and a LUT (#137), then atmosphere (light shafts, weather; H9) and only what benchmarks ask for.
 
 ## GitHub issues
 
@@ -174,7 +182,7 @@ In order of value for the diorama look: depth of field focused on the player (#1
 | P3. Emissive sprites | [#132](https://github.com/joelnl74/Hydro/issues/132) (the 2D light-buffer side stays [#87](https://github.com/joelnl74/Hydro/issues/87)) |
 | P4. Per-scene look and render profiles | [#133](https://github.com/joelnl74/Hydro/issues/133) |
 | P5. Shrine Glade tuning and captures | [#134](https://github.com/joelnl74/Hydro/issues/134) |
-| Later: depth of field | [#135](https://github.com/joelnl74/Hydro/issues/135) |
+| P6. Depth of field (written Oct 31, needs the editor check) | [#135](https://github.com/joelnl74/Hydro/issues/135) |
 | Later: pixel stability | [#136](https://github.com/joelnl74/Hydro/issues/136) |
 | Later: colour grading and LUT | [#137](https://github.com/joelnl74/Hydro/issues/137) |
 
