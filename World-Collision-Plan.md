@@ -1,6 +1,6 @@
 # World collision plan: 3D ground, character movement, interaction and occlusion
 
-Planned October 27, 2026. Status (Oct 29, 2026): **WC0–WC3 built and merged** (PR #139: Jolt in `PhysicsScene3D`, the 3D collider components, `CharacterBodyComponent` on `CharacterVirtual`, `_COL` / `_WALK` model proxies, `Physics3D::Raycast` / `OverlapSphere`, character triggers; both field scenes walk on it). Open: WC4 `SphereCast`, WC5 occlusion fade, WC6 layer matrix settings and `Water` / `Occluder` layers, WC7 NPCs and character-vs-character, leftover 2D footprints ([#154](https://github.com/joelnl74/Hydro/issues/154)); 3D collision events ([#152](https://github.com/joelnl74/Hydro/issues/152)); moving platforms ([#153](https://github.com/joelnl74/Hydro/issues/153)); bug [#151](https://github.com/joelnl74/Hydro/issues/151) (#148–#150 fixed Oct 29). The component is called `CharacterBodyComponent` in code (this page says `CharacterControllerComponent`). Originally: It rewrites an outside review of the Diorama RPG's walking and collision (written as if for Unity) for how Hydro is actually built, checked against `dev/hdr` on October 27, 2026. It continues the [Physics plan](Physics-Plan) (Box2D, done) with the 3D half that the Roadmap already had as [Physics 3D (Jolt)](Roadmap#physics-3d-jolt) (P9–P14), and promotes that work from "Later" to "Next".
+Planned October 27, 2026. Status (Oct 29, 2026): **WC0–WC3 built and merged** (PR #139: Jolt in `PhysicsWorld3D`, the 3D collider components, `CharacterBodyComponent` on `CharacterVirtual`, `_COL` / `_WALK` model proxies, `Physics3D::Raycast` / `OverlapSphere`, character triggers; both field scenes walk on it). Open: WC4 `SphereCast`, WC5 occlusion fade, WC6 layer matrix settings and `Water` / `Occluder` layers, WC7 NPCs and character-vs-character, leftover 2D footprints ([#154](https://github.com/joelnl74/Hydro/issues/154)); 3D collision events ([#152](https://github.com/joelnl74/Hydro/issues/152)); moving platforms ([#153](https://github.com/joelnl74/Hydro/issues/153)); bug [#151](https://github.com/joelnl74/Hydro/issues/151) (#148–#150 fixed Oct 29). The component is called `CharacterBodyComponent` in code (this page says `CharacterControllerComponent`). Originally: It rewrites an outside review of the Diorama RPG's walking and collision (written as if for Unity) for how Hydro is actually built, checked against `dev/hdr` on October 27, 2026. It continues the [Physics plan](Physics-Plan) (Box2D, done) with the 3D half that the Roadmap already had as [Physics 3D (Jolt)](Roadmap#physics-3d-jolt) (P9–P14), and promotes that work from "Later" to "Next".
 
 Where the plan names API from a library (Jolt), the names are from memory: pin a release tag in WC0 and check every call against that tag's headers before coding, as the Physics plan did for Box2D.
 
@@ -27,7 +27,7 @@ The overworld is a **3D gameplay world with 2D character visuals**. Ground, wall
 | --- | --- |
 | `DioramaGround` (in `ShrineScripts.h`) reads every `MeshComponent` each time it is asked and returns the top of the highest built-in shape, or a model's **bounding box**. Shapes may turn about Z only. Its own comment says "a collision system replaces it" | Right for terraces, boxes and stairs. It cannot follow a curved bridge, a slope or a cave floor: the ground would be flat at the model's highest point |
 | `DioramaWalkScript` moves the player over that ground: one step at a time, sliding along walls, at most 0.35 m up or down, easing the height. It is blocked by other entities' `BoxCollider2D` **as boxes** (not simulated by Box2D), and only those at about its own height | A working but 2D-only stand-in. No capsule, no slopes, no real stairs |
-| `Box2D` runs in `PhysicsScene` (stage 2, 60 Hz, at most 4 steps a frame, **no interpolation**). Jolt is not in the project | 3D collision does not exist yet |
+| `Box2D` runs in `PhysicsWorld2D` (stage 2, 60 Hz, at most 4 steps a frame, **no interpolation**). Jolt is not in the project | 3D collision does not exist yet |
 | Interaction is in `MvpDirector` (`MvpScripts.h`): the nearest prompt within 1.7 m and within 1 m of the player's height. It never touches colliders | Already independent of collision. Lacks a facing test and line of sight |
 | There is **no occlusion fade** for foreground meshes or sprites | New work |
 | Sprites with `SpriteFacing::Upright` stand on their position and face the camera; the diorama camera (`DioramaView`) is perspective, tilted 50 degrees, field of view 25 | The entity's position is the character's feet and the capsule's base. No separate visual object is needed |
@@ -59,7 +59,7 @@ Each is saved in `EntitySerializer` (defaults for missing keys), added to `Copya
 | --- | --- | --- |
 | `BoxColliderComponent`, `SphereColliderComponent`, `CapsuleColliderComponent`, `CylinderColliderComponent` | Offset, size or radius and height, `Layer`, `IsTrigger` | Scale applied when the body is made (as the 2D ones). No rigidbody means a static body |
 | `MeshColliderComponent` | `Layer` | On an entity with a `MeshComponent`. A **built-in shape** collides as itself (`Stairs` as a ramp, `Plane` as a thin slab, `Cylinder` as a cylinder). A **model** collides only through its `_COL` (convex, solid) and `_WALK` (static triangles, walkable) nodes, which are not drawn. No such nodes means no collision |
-| `CharacterControllerComponent` | Radius, Height, `MaxSlopeDegrees`, `StepHeight`, `Layer` | One per character. Runtime state (the Jolt character, last ground) is kept inside `PhysicsScene3D`, never in a saved or copied component |
+| `CharacterControllerComponent` | Radius, Height, `MaxSlopeDegrees`, `StepHeight`, `Layer` | One per character. Runtime state (the Jolt character, last ground) is kept inside `PhysicsWorld3D`, never in a saved or copied component |
 | `OccluderComponent` | `MinOpacity`, `FadeSpeed`, margin | Render-side only (see WC5) |
 
 `PhysicsLayer` is an engine enum: `World`, `Player`, `Npc`, `Trigger`, `Water`, `Occluder`. Which layers meet which is a fixed matrix first and a project setting later (P12, WC6). Triggers never block; the character only treats `World` as ground.
@@ -68,7 +68,7 @@ Rigidbodies (`RigidbodyComponent`, dynamic bodies) are not needed here and stay 
 
 ### Runtime
 
-- `PhysicsScene3D` (`Physics/`) is the 3D counterpart of `PhysicsScene`: one Jolt world per running `Scene`, created in `Scene::OnRuntimeStart` beside the 2D one, destroyed with the scene. Bodies are made for every entity with a collider; entities spawned later get theirs at the start of the next step (same rule as 2D).
+- `PhysicsWorld3D` (`Physics/`) is the 3D counterpart of `PhysicsWorld2D`: one Jolt world per running `Scene`, created in `Scene::OnRuntimeStart` beside the 2D one, destroyed with the scene. Bodies are made for every entity with a collider; entities spawned later get theirs at the start of the next step (same rule as 2D).
 - `PhysicsEngine` starts Jolt's globals (allocator, factory, type registration) in `Init` and releases them in `Shutdown`; Jolt's job system comes from its own thread pool until the `JobScheduler` (C3) exists.
 - Stage 2 (Physics) steps both worlds at 60 Hz. A script **sets the desired velocity** in stage 1, the same pattern as `Physics2D::SetLinearVelocity`:
 
@@ -78,7 +78,7 @@ CharacterController::GetGround(entity);                          // grounded, gr
 ```
 
 - The step moves the character (stairs, slopes, sticking to the floor) and writes the result to `TransformComponent::Translation`.
-- **Interpolation is part of this plan, not later.** The camera follows the player; at 144 Hz a 60 Hz position stutters. `PhysicsScene3D` keeps the previous and current character position and writes the blend by the step accumulator, so a frame without a step still moves. (P14 for the 2D bodies reuses it.)
+- **Interpolation is part of this plan, not later.** The camera follows the player; at 144 Hz a 60 Hz position stutters. `PhysicsWorld3D` keeps the previous and current character position and writes the blend by the step accumulator, so a frame without a step still moves. (P14 for the 2D bodies reuses it.)
 - Queries (WC4): `Physics3D::Raycast`, `SphereCast`, `OverlapSphere` with a layer mask, returning entity, point and normal. Triggers deliver `OnTriggerEnter/Exit(Entity other)` to scripts after the step, the same API as 2D.
 
 ### Stairs and slopes
@@ -102,7 +102,7 @@ Outlines come from component data, like the 2D collider outlines, so they work i
 | Step | What | Done when | Roadmap |
 | --- | --- | --- | --- |
 | **WC0** Spike | On a throwaway branch (`dev/jolt-spike`): Jolt as a premake static library, `PhysicsEngine::RunSelfTest` extended with a floor, a box and a `CharacterVirtual` walking up a ramp | Debug and Release link under MSVC at `/W4` (Jolt is an external include), the self test passes, build time noted. If not, the fallback is a hand-written capsule controller and this plan changes | P9 |
-| **WC1** Static world and debug draw | Jolt at the pinned tag as a submodule, `PhysicsScene3D` beside `PhysicsScene`, the four collider components, `MeshColliderComponent` for built-in shapes, outlines in the Editor window | The Shrine Glade's terraces, walls, stairs, lanterns and trees have collision, and the outlines show it. Play / Stop twice leaves no leaked world | P9, P10, P13 |
+| **WC1** Static world and debug draw | Jolt at the pinned tag as a submodule, `PhysicsWorld3D` beside `PhysicsWorld2D`, the four collider components, `MeshColliderComponent` for built-in shapes, outlines in the Editor window | The Shrine Glade's terraces, walls, stairs, lanterns and trees have collision, and the outlines show it. Play / Stop twice leaves no leaked world | P9, P10, P13 |
 | **WC2** Character controller | `CharacterControllerComponent`, `CharacterController`, fixed step with interpolation. `DioramaWalkScript` keeps its input and animation and gives up `CanStand` and the height easing. Both field scenes migrate. `DioramaGround` and the 2D footprint blocking are deleted | The player walks the Shrine Glade and the Farm Village: stairs smooth, no jitter at 60 and 144 Hz, no snagging, blocked by walls and trees, stops on stairs, diagonal approach works | P11, P14 |
 | **WC3** Model proxies | The importer reads `_COL` and `_WALK` nodes, which are not drawn; `MeshColliderComponent` on models; the torii's pillars and the sacred tree's trunk | A model with a `_WALK` bridge can be walked over its arch; the torii can be walked through between its pillars | P10 |
 | **WC4** Queries and triggers | `Physics3D::Raycast` / `SphereCast` / `OverlapSphere`, 3D triggers with `OnTriggerEnter/Exit`. `MvpDirector` finds prompts with a query, a facing test and line of sight; scene exits become triggers | The sign, the chest, the elder and the exit work as before; a prompt behind a wall does not show; selection of the best prompt is stable | P12 |
@@ -154,20 +154,20 @@ Rigid-body physics, ragdolls, vehicles and joints in 3D (P10, P12 later); moving
 | Step | Files |
 | --- | --- |
 | WC0 | `Hydro/vendor/JoltPhysics` (submodule) and its premake project, `Dependencies.lua`, root `premake5.lua`, `Physics/PhysicsEngine.*` |
-| WC1 | `Physics/PhysicsScene3D.*`, `Physics/PhysicsEngine.*`, `Scene/Scene.cpp` (start and stop), `Components.h`, `EntitySerializer.cpp`, `CopyableComponents`, `InspectorWindow.cpp`, `EditorLayer.cpp` (outlines), `docs/SceneAndECS.md`, `docs/Subsystems.md`, `docs/CodeMap.md`, wiki Components |
-| WC2 | `Physics/CharacterController.*`, `PhysicsScene3D.*`, `Oxygen/src/Scripts/ShrineScripts.h` (`DioramaWalkScript`, `DioramaGround` removed), `VillageScripts.h`, `scripts/shrine_glade/build.py`, `scripts/diorama_rpg/`, `docs/TestBed.md` |
-| WC3 | `Renderer/MeshImporter.*` (skip and keep proxy nodes), `Renderer/Mesh.*`, `Physics/PhysicsScene3D.*` |
+| WC1 | `Physics/PhysicsWorld3D.*`, `Physics/PhysicsEngine.*`, `Scene/Scene.cpp` (start and stop), `Components.h`, `EntitySerializer.cpp`, `CopyableComponents`, `InspectorWindow.cpp`, `EditorLayer.cpp` (outlines), `docs/SceneAndECS.md`, `docs/Subsystems.md`, `docs/CodeMap.md`, wiki Components |
+| WC2 | `Physics/CharacterController.*`, `PhysicsWorld3D.*`, `Oxygen/src/Scripts/ShrineScripts.h` (`DioramaWalkScript`, `DioramaGround` removed), `VillageScripts.h`, `scripts/shrine_glade/build.py`, `scripts/diorama_rpg/`, `docs/TestBed.md` |
+| WC3 | `Renderer/MeshImporter.*` (skip and keep proxy nodes), `Renderer/Mesh.*`, `Physics/PhysicsWorld3D.*` |
 | WC4 | `Physics/Physics3D.*`, `Oxygen/src/Scripts/MvpScripts.h`, `Scripts/ShrineScripts.h` |
 | WC5 | `Components.h`, `Renderer/SceneRenderer.*`, `Renderer/Renderer3D.*`, `mesh.frag` and `VulkanGPUData.h` (push constants), inspector |
 | WC6 | `ProjectConfig` and `ProjectSerializer.cpp`, `ProjectSettingsWindow.*`, validation in `SceneRenderer` / `EditorLayer.cpp` |
 | WC7 | `Oxygen/src/Scripts/` (NPC and follower scripts) |
 
-Every step also follows the `docs/` rules (`namespace Hydro` only, no `!`, braces everywhere, `m_PascalCase`), updates `docs/CodeMap.md`, adds a row to "Names we checked" in `docs/Subsystems.md` for each new name (`PhysicsScene3D`, `CharacterController`, `Physics3D`), and regenerates the wiki with `scripts/regen_wiki.py`. Each step ends with `scripts/check.sh` and an MSVC Debug build with validation on.
+Every step also follows the `docs/` rules (`namespace Hydro` only, no `!`, braces everywhere, `m_PascalCase`), updates `docs/CodeMap.md`, adds a row to "Names we checked" in `docs/Subsystems.md` for each new name (`PhysicsWorld3D`, `CharacterController`, `Physics3D`), and regenerates the wiki with `scripts/regen_wiki.py`. Each step ends with `scripts/check.sh` and an MSVC Debug build with validation on.
 
 ## GitHub issues to open (one per step)
 
 1. WC0: Jolt spike (build, self test, character on a ramp)
-2. WC1: `PhysicsScene3D`, collider components, `MeshColliderComponent`, collider outlines
+2. WC1: `PhysicsWorld3D`, collider components, `MeshColliderComponent`, collider outlines
 3. WC2: character controller with interpolation; migrate the Shrine Glade and Farm Village; remove `DioramaGround`
 4. WC3: `_COL` and `_WALK` proxy nodes in the glTF importer
 5. WC4: 3D queries and triggers; interaction and exits on queries

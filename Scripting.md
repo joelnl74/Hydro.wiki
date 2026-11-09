@@ -350,4 +350,4 @@ A header can be checked on its own by including it from a temporary `.cpp` under
 1. Add a `protected virtual` empty function to `ScriptableEntity` (`On...`), documented with when it is called.
 2. Call it from the one place that owns the moment: the script stage for frame hooks, `Scene::NotifyScripts` for events. Never outside a stage: structural changes are only deferred inside one.
 3. `Scene` is a friend of `ScriptableEntity`: no public API is needed.
-4. Add a row to [Every function you can override](#every-function-you-can-override) and to [Scene, ECS and systems](Scene-and-ECS#scripts), and a use in the [Test bed](https://github.com/joelnl74/Hydro/blob/main/docs/TestBed.md).
+4. Add a row to [Every function you can override](#every-function-you-can-override) and to [Scene, ECS and systems](Scene-and-ECS#scripts), and a use in the [Test bed](TestBed.md).

@@ -1,6 +1,6 @@
 # Resource creation
 
-> Mirrors [`docs/ResourceCreation.md`](https://github.com/joelnl74/Hydro/blob/main/docs/ResourceCreation.md) in the repository, which is the source of truth. Updated October 25, 2026.
+> Mirrors [`docs/ResourceCreation.md`](https://github.com/joelnl74/Hydro/blob/main/docs/ResourceCreation.md) in the repository, which is the source of truth.
 
 Every resource in Hydro (an image, a shader, a pipeline, a window, a project) is created from a plain struct that describes it. The struct is filled in, then passed to the constructor. Nothing is configured by calling setters afterwards.
 
@@ -80,7 +80,8 @@ This RAII rule is for resources only. Subsystems and their parts (`Renderer`, `V
 | `ApplicationSpecification` (`Core/Application.h`) | `Application` constructor | In use: application name, main window and the ImGui layer's fonts |
 | `ImGuiLayerSpecification`, `ImGuiFontSpecification` (`ImGUI/ImGuiLayer.h`) | `ImGuiLayer` constructor (from `ApplicationSpecification::ImGui`) | In use: fonts loaded into the atlas at startup (name, file, pixel size); the first is the default. Missing files are logged and skipped |
 | `EditorCameraSettings` (`Renderer/EditorCamera.h`) | `EditorCamera::SetSettings` | In use: field of view, clip planes, orbit/pan/zoom speed multipliers, fly speed (m/s). Live; Oxygen saves them in its editor settings |
-| `ProjectConfig` | `Project`, saved by `ProjectSerializer` (`.hyproj`) | In use: name, asset directory, start scene, scene template, `RendererSettings` |
+| `ProjectConfig` | `Project`, saved by `ProjectSerializer` (`.hyproj`) | In use: name, game (`GameInfo`), asset directory, start scene, scene template, `RendererSettings` |
+| `EngineResourcesSpecification` | `ApplicationSpecification::Resources`, read by `EngineResources::Init` | In use: the development folders looked in before the copy next to the exe (Oxygen Debug/Release only) |
 | `RendererSettings` (`Renderer/RendererSettings.h`) | `Renderer::SetSettings` | In use: clear colour, vsync, wireframe, shader hot reload, 2D lighting (`Lighting`, `LightFalloff` smooth or banded, `LightBands`), `Shadows` (blob shadows), `SunShadowMapSize` and `SoftSunShadows` (sun shadows, R14), `Features` (the project's `RenderFeatureSettings`) |
 | `RenderFeatureSettings` (`Renderer/RenderFeatures.h`) | `RendererSettings::Features`, `SceneRenderSettings::Features`, `RenderView::SetRenderFeatures` | In use: depth, sprite sorting, lighting mode, default sprite alpha, meshes, shadows, HDR, bloom, depth of field; `Preset2D()` / `Preset3D()`. Changing it rebuilds the view's render graph once; see [Render features](Architecture#render-features-and-the-render-graph) |
 | `SceneRenderSettings` (`Renderer/RenderFeatures.h`) | `Scene::SetRenderSettings`, saved by `SceneSerializer` | In use: `OverrideProject` + `Features`, a scene's own render features (written to the `.hyscene` only when overriding) |

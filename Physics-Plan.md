@@ -16,7 +16,7 @@ As of October 25, 2026, against the code on disk.
 | B. Safe script stage (#40) | Done: snapshot iteration, deferred `DestroyEntity` / `RemoveScript(s)`, safe `~Scene` |
 | C. `GetEntityByUUID`, `Entity` checks | Done (the registry is still public, #42) |
 | D. Lines, rects, circles | Done |
-| E. Box2D core | Done: Box2D v3.1.1, `PhysicsEngine`, `PhysicsScene`, the components, fixed step, saving and copying on Play |
+| E. Box2D core | Done: Box2D v3.1.1, `PhysicsEngine`, `PhysicsWorld2D`, the components, fixed step, saving and copying on Play |
 | E2. Contacts and the script API | Done for events and velocity. Raycast, overlaps, force and impulse are left |
 | F. Debug draw and editor | Partly: collider outlines in the Editor window. No physics settings page, no stats rows, no **Fit to sprite** |
 
@@ -26,8 +26,8 @@ As of October 25, 2026, against the code on disk.
 | --- | --- |
 | `OnCollisionBegin/End`, `OnTriggerBegin/End` | `OnCollisionEnter/Exit(Entity other)`, `OnTriggerEnter/Exit(Entity other)` |
 | `OnFixedUpdate(float)` before each step | Not added. Scripts run once per frame in `OnUpdate`; use velocity changes, which are safe at any rate |
-| `RuntimeBody2DComponent` holding a body id | Not used; the body handles are kept inside `PhysicsScene` |
-| `Scene/Physics/PhysicsScene.*` | `Physics/PhysicsScene.*`, with `Physics2D` helpers beside it |
+| `RuntimeBody2DComponent` holding a body id | Not used; the body handles are kept inside `PhysicsWorld2D` |
+| `Scene/Physics/PhysicsWorld2D.*` | `Physics/PhysicsWorld2D.*`, with `Physics2D` helpers beside it |
 | `PhysicsSettings` in `ProjectConfig` (gravity, timestep, sub-steps, debug draw) | 60 Hz and at most 4 steps a frame; there is no physics settings page |
 | `Rigidbody2D::Apply*` and `Physics2D::Raycast` | Only `Physics2D::HasBody`, `SetLinearVelocity` and `GetLinearVelocity` (all take an `Entity`) |
 | Interpolation | Not done: rendering shows the last step's position |
@@ -163,7 +163,7 @@ struct RuntimeBody2DComponent
 };
 ```
 
-**`PhysicsScene`** (`Scene/Physics/PhysicsScene.*`; Box2D included only in the `.cpp`), owned by `Scene` as a `Scope`, created lazily in the first Physics stage (the way script instances are created on the first update) and destroyed in `~Scene` after the scripts' `OnDestroy`. It owns the `b2WorldId`, the accumulator, and the per-body "last written" transform.
+**`PhysicsWorld2D`** (`Scene/Physics/PhysicsWorld2D.*`; Box2D included only in the `.cpp`), owned by `Scene` as a `Scope`, created lazily in the first Physics stage (the way script instances are created on the first update) and destroyed in `~Scene` after the scripts' `OnDestroy`. It owns the `b2WorldId`, the accumulator, and the per-body "last written" transform.
 
 **The Physics stage:**
 
@@ -204,7 +204,7 @@ Collision layers and masks (P8, with a project layer table); joints; interpolati
 | B | `Scene/Scene.*`, `Scene/ScriptableEntity.h` (no API change), example script for the test, `docs/SceneAndECS.md`, Known-Issues #40 |
 | C | `Scene/Scene.*`, `Scene/Entity.h`, `docs/SceneAndECS.md`, `EditorLayer.cpp` (re-select after Play/Stop) |
 | D | `Renderer/Renderer2D.*`, line shader(s) in `Oxygen/assets/shaders`, `RendererStatsWindow.cpp`, `docs/CodeMap.md` |
-| E | `Hydro/vendor/box2d` + premake, `Dependencies.lua`, `Hydro/premake5.lua`, root `premake5.lua`, `Physics/PhysicsEngine.*`, `Physics/PhysicsScene.*`, `Application.cpp`, `Project.h` + `ProjectSerializer.cpp`, `Components.h`, `EntitySerializer.cpp`, `InspectorWindow.cpp`, `Time.*` (`FramePhase`), `docs/Subsystems.md`, `docs/CodeMap.md`, wiki Components |
+| E | `Hydro/vendor/box2d` + premake, `Dependencies.lua`, `Hydro/premake5.lua`, root `premake5.lua`, `Physics/PhysicsEngine.*`, `Physics/PhysicsWorld2D.*`, `Application.cpp`, `Project.h` + `ProjectSerializer.cpp`, `Components.h`, `EntitySerializer.cpp`, `InspectorWindow.cpp`, `Time.*` (`FramePhase`), `docs/Subsystems.md`, `docs/CodeMap.md`, wiki Components |
 | E2 | `ScriptableEntity.h`, `Scene.cpp`, `Physics/Physics2D.*`, `Oxygen/src/Scripts/ExampleScripts.h` |
 | F | `EditorLayer.*`, `SceneRenderer.*` or the editor draw path, `ProjectSettingsWindow.*`, `StatsWindow.*`, `InspectorWindow.cpp` |
 

@@ -23,7 +23,7 @@ Engine components live in `Hydro/src/Hydro/Scene/Components/Components.h`, excep
 | `Rigidbody2DComponent` | Makes the entity a Box2D body (static, dynamic or kinematic) | Yes | Yes | Yes: type, fixed rotation, bullet, gravity scale, damping |
 | `BoxCollider2DComponent` | A rectangle that collides or senses overlaps | Yes | Yes | Yes: offset, size, material, sensor |
 | `CircleCollider2DComponent` | A circle that collides or senses overlaps | Yes | Yes | Yes: offset, radius, material, sensor |
-| `ParticleEmitter2DComponent` | Emits 2D particles (settings only; the particles live in the scene's `ParticleScene`) | Yes (every setting) | Yes | Yes: emission, particles at birth, over lifetime, look, light, cleanup |
+| `ParticleEmitter2DComponent` | Emits 2D particles (settings only; the particles live in the scene's `ParticleSimulation2D`) | Yes (every setting) | Yes | Yes: emission, particles at birth, over lifetime, look, light, cleanup |
 | `UICanvasComponent` | A runtime UI canvas: its elements are the descendants with a rect; covers the view, or (World) pinned to the entity's position | Yes (reference resolution, scale mode, space and world box, sort order, visible, blocks input, draw debug) | Yes | Yes: **UI Canvas** section (shows the scale at the Game view's size); **Add Component > UI > Canvas** |
 | `UIRectComponent` | Where a UI element sits in its parent's rect (anchors, pivot, position, size; Y up) | Yes | Yes | Yes: **UI Rect** with anchor presets (the Transform section is hidden) |
 | `UIResolvedRectComponent` | The element's rect as laid out, in canvas pixels (derived) | No | No (recomputed) | Debug builds only, read-only |
@@ -42,7 +42,7 @@ Engine components live in `Hydro/src/Hydro/Scene/Components/Components.h`, excep
 | System | Runs in | Reads | Writes |
 | --- | --- | --- | --- |
 | Native scripts | `Scene::OnUpdateRuntime`, stage 1 (play mode only) | `NativeScriptComponent` | Whatever the scripts touch |
-| Physics | `Scene::OnUpdateRuntime`, stage 2: `PhysicsScene::Step` at a fixed 60 Hz, then `DispatchPhysicsEvents` | `Rigidbody2DComponent`, the colliders, `TransformComponent` | `TransformComponent` of dynamic bodies; the collision and trigger hooks of scripts |
+| Physics | `Scene::OnUpdateRuntime`, stage 2: `PhysicsWorld2D::Step` at a fixed 60 Hz, then `DispatchPhysicsEvents` | `Rigidbody2DComponent`, the colliders, `TransformComponent` | `TransformComponent` of dynamic bodies; the collision and trigger hooks of scripts |
 | Sprite animation | `UpdateSpriteAnimations`, `Scene::OnUpdateRuntime` stage 3, after physics (play mode only) | `SpriteAnimatorComponent` | `SpriteAnimatorComponent` (play state), `SpriteRendererComponent` (`Texture`, `SpriteIndex`, `FlipX`) |
 | Engine systems | `Scene::OnUpdateEditor` (also called at runtime) | — | — (none yet; transform propagation goes here) |
 | Primary camera lookup | `Scene::GetPrimaryCameraEntity` | `CameraComponent` | — |
@@ -219,13 +219,13 @@ Engine components live in `Hydro/src/Hydro/Scene/Components/Components.h`, excep
 | `PhysicsMaterial2D` | `Density` (1), `Friction` (0.3), `Restitution` (0) | Shared by both colliders |
 
 - An entity with a collider and no rigidbody is a **static** body. A **sensor** detects overlaps (trigger events) but nothing bounces off it.
-- The bodies live in a Box2D world made when the game starts (`Scene::OnRuntimeStart`; `PhysicsScene`), stepped at 60 Hz. Components are read **once**, when the body is made: changing a collider or body field during play does not change the live body. Entities spawned during play get a body at the start of the next physics step.
+- The bodies live in a Box2D world made when the game starts (`Scene::OnRuntimeStart`; `PhysicsWorld2D`), stepped at 60 Hz. Components are read **once**, when the body is made: changing a collider or body field during play does not change the live body. Entities spawned during play get a body at the start of the next physics step.
 - Dynamic bodies are moved by the simulation: set their velocity (`Physics2D::SetLinearVelocity`), don't write their transform. Static bodies are never synced from the transform.
 - Collision and trigger events reach scripts as `OnCollisionEnter/Exit` and `OnTriggerEnter/Exit` ([Scriptable entity](Scriptable-Entity#every-function-you-can-override)). See [Test bed](Test-Bed#collision-layout) for how the village uses them, and turn on **Overlays > Collider Outlines** in the Editor window to see the shapes.
 
 ### ParticleEmitter2DComponent
 
-Emits 2D particles at the entity's position while the game runs. **Settings only** ([component state rule](Scene-and-ECS#where-runtime-state-lives-component-state-rule) 3): the live particles and playback state live in the scene's `ParticleScene`, simulated by `UpdateParticles` (stage 5, after transforms). Add it with **Add Component > Particle Emitter 2D**; nothing shows while editing (previews are Roadmap V6).
+Emits 2D particles at the entity's position while the game runs. **Settings only** ([component state rule](Scene-and-ECS#where-runtime-state-lives-component-state-rule) 3): the live particles and playback state live in the scene's `ParticleSimulation2D`, simulated by `UpdateParticles` (stage 5, after transforms). Add it with **Add Component > Particle Emitter 2D**; nothing shows while editing (previews are Roadmap V6).
 
 - **From scripts:** `Particles2D::Play(entity)` (from the start of a loop, `BurstCount` included), `Stop(entity, clear = false)`, `Burst(entity, count)`, `IsPlaying`, `GetAliveCount`. A one-shot effect can also be made in code: create an entity, add a transform and an emitter with `Looping` off, `Rate` 0, a `BurstCount` and `DestroyWhenFinished` (the battle's hit sparks do this, `Scripts/BattleScripts.h`).
 - **Drawing:** lit emitters are sorted with sprites by `SortOrder` (then Z) and drawn as a group; **Unlit** emitters are drawn after the lighting, on top of every sprite. `Additive` still draws alpha-blended until Roadmap V4. No texture = a soft round dot.

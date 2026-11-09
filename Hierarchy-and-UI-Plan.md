@@ -155,7 +155,7 @@ Known lag: physics (stage 2) reads the world transform from the previous frame's
 | `SceneRenderer`: sprites, meshes, sort depth, lights, sun, shadows, particles, selection and collider lines (~25 places) | `TransformComponent` (`.Translation`, `GetTransform()`) | `WorldTransformComponent` |
 | `CameraComponent` view matrix | Transform | World |
 | `UpdateParticles` emitter origin | Transform | World |
-| `PhysicsScene` / `PhysicsScene3D` body creation, kinematic follow | Transform | World (`Translation` + `Rotation` from the world component; scale from the world matrix) |
+| `PhysicsWorld2D` / `PhysicsWorld3D` body creation, kinematic follow | Transform | World (`Translation` + `Rotation` from the world component; scale from the world matrix) |
 | Physics write-back (dynamic 2D bodies, character bodies) | Writes `Translation` | `Scene::SetWorldTransform`. A root is a plain write, as before |
 | Gizmo (`EditorLayer`) | Edits `GetTransform()` | Shows `GetWorldTransform`, writes through `SetWorldTransform`; Local / World mode still works |
 | Inspector Transform section | Local | Local, labelled so |
@@ -323,7 +323,7 @@ struct UIButtonComponent
 };
 ```
 
-**`UIScene`** (`Scene/UI/UIScene.*`) holds the runtime state: the focused, hovered and pressed element, the active input modality, the last pointer position and the key-repeat timers. It follows component state rule 3, like `ParticleScene`: made in `OnRuntimeStart`, dropped in `OnRuntimeStop`. Nothing about focus is saved or copied.
+**`UIInteraction`** (`Scene/UI/UIInteraction.*`) holds the runtime state: the focused, hovered and pressed element, the active input modality, the last pointer position and the key-repeat timers. It follows component state rule 3, like `ParticleSimulation2D`: made in `OnRuntimeStart`, dropped in `OnRuntimeStop`. Nothing about focus is saved or copied.
 
 #### Focus and capture are different things (D7)
 
@@ -341,12 +341,12 @@ struct UIButtonComponent
 
 #### Keyboard (UI3a)
 
-- Arrows or WASD move focus. Auto navigation picks the nearest interactable button in that direction on the same canvas; Explicit uses the UUIDs. Enter / Space / Z submits; Esc / Backspace / X cancels. Holding a direction repeats after 0.35 s, every 0.1 s. These keys are constants in `UIScene` until action mapping (C1) exists; gamepad comes with C1.
+- Arrows or WASD move focus. Auto navigation picks the nearest interactable button in that direction on the same canvas; Explicit uses the UUIDs. Enter / Space / Z submits; Esc / Backspace / X cancels. Holding a direction repeats after 0.35 s, every 0.1 s. These keys are constants in `UIInteraction` until action mapping (C1) exists; gamepad comes with C1.
 - A key press sets the input modality to **Keyboard**.
 
 #### Pointer (UI3b)
 
-- The layer tells the scene where the pointer is in view pixels: `Scene::SetUIPointer(position, inside, down)`, called by `EditorLayer` from the Game window before `OnUpdateRuntime`, the same way `OnViewportResize` is. `UIScene` converts it to canvas pixels per canvas (scale and crop from the canvas rule above).
+- The layer tells the scene where the pointer is in view pixels: `Scene::SetUIPointer(position, inside, down)`, called by `EditorLayer` from the Game window before `OnUpdateRuntime`, the same way `OnViewportResize` is. `UIInteraction` converts it to canvas pixels per canvas (scale and crop from the canvas rule above).
 - Hit test in reverse draw order against the resolved rects of visible canvases; only interactable buttons are targets.
 - **Input modality.** Pointer *movement* (more than 1 view pixel since the last frame) or a button press sets the modality to **Pointer**. Only then does hover move focus. A mouse resting over a button does nothing, so it never undoes keyboard navigation; the next real mouse move takes over again.
 - **Press and release:**
@@ -361,7 +361,7 @@ A new hook, `virtual bool ScriptableEntity::OnUIEvent(const UIEvent& event)`, wh
 
 **Stage order:** a new stage 0, `UpdateUIInput` (play only), runs **before the scripts**, so scripts see this frame's Submit and Cancel and `UI::CapturesInput` is already decided. Then scripts → physics → animation → transforms → particles → UI layout.
 
-**Script facade** (`Scene/UI/UI.h`, plain functions like `Physics2D` / `Particles2D`): `UI::SetText`, `UI::SetVisible` (element or canvas), `UI::Focus(entity)`, `UI::ClearFocus`, `UI::GetFocused`, `UI::CapturesInput`, `UI::SetInteractable`. Scripts may also edit the components directly; the facade is for the things that touch `UIScene`.
+**Script facade** (`Scene/UI/UI.h`, plain functions like `Physics2D` / `Particles2D`): `UI::SetText`, `UI::SetVisible` (element or canvas), `UI::Focus(entity)`, `UI::ClearFocus`, `UI::GetFocused`, `UI::CapturesInput`, `UI::SetInteractable`. Scripts may also edit the components directly; the facade is for the things that touch `UIInteraction`.
 
 ### Rendering
 
@@ -399,7 +399,7 @@ After the rebuild, delete the `UI Menu *`, `UI Message *`, `Command *` and `Mess
 | --- | --- | --- |
 | **UI1** Canvas, rect, image | Reworked components; `UIResolvedRectComponent` added on construct; `ResolveUILayout`; scale at least 1 with cropping; serializer, inspector, Create > UI; `SubmitUI` for images with clamped nine-slice (#81); debug outlines; nested canvases ignored with a warning | A nine-slice panel anchored bottom-right stays put and crisp while the Game window is resized, at x1 (cropped), x2, x3 and x4; shrinking a nine-slice rect below its borders never inverts the corners; saving a scene writes no resolved data |
 | **UI2** Font and text | `Font` asset (BMFont), `TextLayout`, `UITextComponent` drawing; a CC0/OFL pixel font in the project | Left, centre and right aligned, wrapped multi-line text with kerning; `VisibleCharacters` reveals it without re-wrapping; a missing glyph shows `?` |
-| **UI3a** Keyboard and events | `UIScene`, `UIButtonComponent` and its states, keyboard navigation with repeat, Submit / Cancel, `OnUIEvent` with bubbling, `Visible` + `BlocksGameplayInput` on the canvas, `UI::CapturesInput`, the `UI::` facade, stage 0, remapping of the navigation UUIDs | A keyboard-only 3 x 3 button grid on a capturing canvas: navigation, Submit and Cancel reach a script on the canvas; the player doesn't walk while it's shown and walks again when it's hidden; a button-less capturing canvas still gets Cancel |
+| **UI3a** Keyboard and events | `UIInteraction`, `UIButtonComponent` and its states, keyboard navigation with repeat, Submit / Cancel, `OnUIEvent` with bubbling, `Visible` + `BlocksGameplayInput` on the canvas, `UI::CapturesInput`, the `UI::` facade, stage 0, remapping of the navigation UUIDs | A keyboard-only 3 x 3 button grid on a capturing canvas: navigation, Submit and Cancel reach a script on the canvas; the player doesn't walk while it's shown and walks again when it's hidden; a button-less capturing canvas still gets Cancel |
 | **UI3b** Pointer | `SetUIPointer`, view-to-canvas conversion, hit testing, hover, press / release / abort, input modality | Mouse and keyboard alternate on the grid without fighting over focus; a click submits exactly once; release off the button sends nothing |
 | **UI4** Layout group | `UILayoutGroupComponent` writing resolved rects only; inspector "Driven by layout group" | Hiding a row closes the gap; the list grows with its rows; removing the layout group leaves every child at its authored place |
 | **UI5** Test bed | Inventory, battle commands, Elder dialogue; old sprite UI and `UIState::MenuOpen` deleted; TestBed rows | The three rows of the test bed table |
@@ -408,9 +408,9 @@ After the rebuild, delete the `UI Menu *`, `UI Message *`, `Command *` and `Mess
 
 **UI2 as built (Oct 30, 2026):** as planned. `Font` (`Renderer/Font.*`, `AssetType::Font`, `.fnt`) keeps the parsed file as `FontData` (glyphs, kerning, line height; `Font::Parse`) and its pages as `Texture2D` assets, and warns when a page isn't filtered Nearest. `TextLayout::Layout(text, fontData, TextLayoutProperties, result)` returns glyph quads in whole pixels plus the size, line count and the count `VisibleCharacters` works on. The alignment enums moved to the renderer as `TextAlignH` / `TextAlignV` (the scene layer sits above it). The test bed font is Pixelify Sans (OFL) at its native 11 px, baked by a new `scripts/fonts/make_bmfont.py` (any TTF / OTF to a BMFont with its `.hymeta` files), and `UI Check Text` sits in the check panel. New text from Create UI uses the project's first font. Text isn't clipped to its rect.
 
-**UI3a as built (Oct 30, 2026):** as planned, with two additions. The topmost capturing canvas is **modal**: while it is shown, a focus left on another canvas takes no keys. With nothing focused on a capturing canvas, **Submit** goes to the canvas too (the plan said Cancel; the dialogue in UI5 needs both). `UIScene::Update` runs on the previous frame's layout; the frame a canvas is shown it takes no keys (the plan's "no same-frame carry-over"). Button tints apply to the button's whole subtree (its label too) down to the next button. `MvpDirectorScript` (interaction and its Tab menu), `DioramaWalkScript` and `VillagerWalkScript` check `UI::CapturesInput` next to `UIState::MenuOpen` until UI5 deletes the latter. The check is a 3 x 3 grid and a button-less message (`UICheckScripts.h`, **U** in play mode), moved to the Battle scene with UI3b; `BattleScript` ignores its keys while a canvas captures input.
+**UI3a as built (Oct 30, 2026):** as planned, with two additions. The topmost capturing canvas is **modal**: while it is shown, a focus left on another canvas takes no keys. With nothing focused on a capturing canvas, **Submit** goes to the canvas too (the plan said Cancel; the dialogue in UI5 needs both). `UIInteraction::Update` runs on the previous frame's layout; the frame a canvas is shown it takes no keys (the plan's "no same-frame carry-over"). Button tints apply to the button's whole subtree (its label too) down to the next button. `MvpDirectorScript` (interaction and its Tab menu), `DioramaWalkScript` and `VillagerWalkScript` check `UI::CapturesInput` next to `UIState::MenuOpen` until UI5 deletes the latter. The check is a 3 x 3 grid and a button-less message (`UICheckScripts.h`, **U** in play mode), moved to the Battle scene with UI3b; `BattleScript` ignores its keys while a canvas captures input.
 
-**UI3b as built (Oct 30, 2026):** as planned. `Scene::SetUIPointer(position, inside, down)` is set by `EditorLayer::UpdateGamePointer` from the Game window's image (and in full screen), view pixels with Y up. `UIScene::HitTest` goes through each canvas's scale and offset, topmost canvas first and last-drawn button first, interactable visible buttons only, the capturing canvas alone while it is shown. Movement over one view pixel or a press sets Pointer modality and only movement lets hover move the focus; a key press sets Keyboard. Press, release on the same button = one Submit; release elsewhere = aborted, no event; keyboard Submit is ignored while a press is held. The Pressed tint shows while the pointer stays over the pressed button
+**UI3b as built (Oct 30, 2026):** as planned. `Scene::SetUIPointer(position, inside, down)` is set by `EditorLayer::UpdateGamePointer` from the Game window's image (and in full screen), view pixels with Y up. `UIInteraction::HitTest` goes through each canvas's scale and offset, topmost canvas first and last-drawn button first, interactable visible buttons only, the capturing canvas alone while it is shown. Movement over one view pixel or a press sets Pointer modality and only movement lets hover move the focus; a key press sets Keyboard. Press, release on the same button = one Submit; release elsewhere = aborted, no event; keyboard Submit is ignored while a press is held. The Pressed tint shows while the pointer stays over the pressed button
 
 **UI4 as built (Oct 30, 2026):** as planned. One `UILayoutGroupComponent` with a `Direction` (vertical / horizontal), `Spacing`, `Padding`, `ChildAlignment`, `StretchCrossAxis` and `FitContent` (the list grows with its rows, around its pivot). `Scene::ResolveUILayout` calls `Scene::ArrangeUIChildren` when it reaches a group: the visible direct children with a rect are sized by their own rects, placed by the pure `UILayout::ArrangeGroup`, and their resolved rects are marked driven, so the walk uses them when it reaches the children. Authored rects are never written. The inspector greys out a driven child's anchors, position and pivot; **Create UI > Vertical List** makes a fitted list of three rows. Checked with the battle's command list (UI5).
 
@@ -442,17 +442,17 @@ World-space canvases (prompts, damage numbers), nested canvases, toggles, slider
 | --- | --- |
 | H1a | `Scene/Components/Components.h`, `Scene/Scene.*`, `Scene/EntitySerializer.cpp`, `Scene/SceneSerializer.cpp`, `docs/SceneAndECS.md` (hierarchy section, remove "no hierarchy" gap) |
 | H1b | `Components.h`, `Scene/Scene.*` (signals, `ResolveTransforms`, world API, `RemapEntityReferences`, `OnRuntimeStart` order), `docs/SceneAndECS.md` (stage 4, derived components) |
-| H2 | `Renderer/SceneRenderer.*`, `Scene/ParticleScene.cpp`, `Physics/PhysicsScene.cpp`, `Physics/PhysicsScene3D.cpp`, `Oxygen/src/EditorLayer.cpp` (gizmo), `InspectorWindow.cpp` (scaled-parent warning) |
+| H2 | `Renderer/SceneRenderer.*`, `Scene/ParticleSimulation2D.cpp`, `Physics/PhysicsWorld2D.cpp`, `Physics/PhysicsWorld3D.cpp`, `Oxygen/src/EditorLayer.cpp` (gizmo), `InspectorWindow.cpp` (scaled-parent warning) |
 | H3 | `Oxygen/src/EditorWindows/HierarchyWindow.*` (renamed from `HierachyWindow.*`), `InspectorWindow.cpp`, `Scene/Prefab.*`, `Scene/PrefabSerializer.cpp` |
 | H4 | `FarmVillage.hyscene`, `ShrineGlade.hyscene`, `Prefabs/StreetLamp.hyprefab`, `docs/TestBed.md` |
 | UI1 | `Components.h`, `Scene/Scene.*` (`ResolveUILayout`), `Scene/UI/UILayout.*` (new), `Renderer/SceneRenderer.*`, `EntitySerializer.cpp`, `InspectorWindow.cpp`, `HierarchyWindow.cpp` |
 | UI2 | `Asset/Asset.h` (`AssetType::Font`), `Asset/AssetManager.cpp` (loader), `Renderer/Font.*`, `Renderer/TextLayout.*` (new), `SceneRenderer.cpp` |
-| UI3a | `Scene/UI/UIScene.*`, `Scene/UI/UI.h` (new), `Scene/Scripting/ScriptableEntity.h`, `Scene/Scene.*` (stage 0), `Components.h`, inspector, serializer |
-| UI3b | `Scene/UI/UIScene.*`, `Scene/Scene.*` (`SetUIPointer`), `EditorLayer.cpp` |
+| UI3a | `Scene/UI/UIInteraction.*`, `Scene/UI/UI.h` (new), `Scene/Scripting/ScriptableEntity.h`, `Scene/Scene.*` (stage 0), `Components.h`, inspector, serializer |
+| UI3b | `Scene/UI/UIInteraction.*`, `Scene/Scene.*` (`SetUIPointer`), `EditorLayer.cpp` |
 | UI4 | `Components.h`, `Scene/UI/UILayout.cpp`, inspector, serializer |
 | UI5 | `Oxygen/src/Scripts/MvpScripts.h`, `BattleScripts.h`, a new `DialogueScript`, the three scenes, `Assets/Fonts`, `docs/TestBed.md` |
 
-Every step follows the `docs/` rules (`namespace Hydro` only, no `!`, braces everywhere, components as plain data, systems as functions over views). Every step also updates `docs/CodeMap.md`, adds rows to "Names we checked" in `docs/Subsystems.md` (`RelationshipComponent`, `WorldTransformComponent`, `UIResolvedRectComponent`, `UIScene`, `UI`, `Font`, `TextLayout`, `UIInteractionState`), updates the wiki Components page and regenerates the wiki with `scripts/regen_wiki.py`. Each ends with `scripts/check.sh` and an MSVC Debug build.
+Every step follows the `docs/` rules (`namespace Hydro` only, no `!`, braces everywhere, components as plain data, systems as functions over views). Every step also updates `docs/CodeMap.md`, adds rows to "Names we checked" in `docs/Subsystems.md` (`RelationshipComponent`, `WorldTransformComponent`, `UIResolvedRectComponent`, `UIInteraction`, `UI`, `Font`, `TextLayout`, `UIInteractionState`), updates the wiki Components page and regenerates the wiki with `scripts/regen_wiki.py`. Each ends with `scripts/check.sh` and an MSVC Debug build.
 
 ## Changes after review
 
